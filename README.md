@@ -27,13 +27,26 @@ Requer **Node 22.22 ou mais recente**.
 
 ```bash
 npm install
-npm run dev          # http://localhost:5180 — backend simulado no browser (mock)
-npm run dev:http     # http://localhost:5180 — API real (via-media-ms em localhost:8080, pelo proxy /api)
+npm run dev          # http://localhost:5173 — backend simulado no browser (mock)
+npm run dev:http     # http://localhost:5173 — API real (via-media-ms em localhost:8080, pelo proxy /api)
 npm run build        # build de produção (API real) em build/client
 npm run preview      # serve o build em http://localhost:5181 com as mesmas regras do nginx
 npm run build:demo   # build de demonstração com o backend simulado
 npm run typecheck && npm run lint && npm test
 ```
+
+### Ambiente completo (API, base, Keycloak, Mailpit e este front-end)
+
+Com os dois repositórios na mesma pasta (`via-media-ms` e `via-media-web`), no `via-media-ms`:
+
+```powershell
+docker compose --profile app up -d --build
+```
+
+O front-end fica em http://localhost:5173 (imagem do `Dockerfile` deste projeto: build em modo `http` e nginx
+com `deploy/nginx.local.conf`, que envia `/api` para a API). Arranque e variáveis no README do `via-media-ms`.
+Para desenvolver com recarga automática: `docker compose stop web` no `via-media-ms` e `npm run dev:http` aqui
+(a porta 5173 é a que o Keycloak e o CORS da API aceitam).
 
 ### Modos e variáveis (`.env.*`)
 

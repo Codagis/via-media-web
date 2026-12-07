@@ -1,0 +1,11 @@
+node_modules
+build
+.react-router
+android
+ios
+.git
+.claude
+*.local
+*.tsbuildinfo
+Dockerfile
+.dockerignore

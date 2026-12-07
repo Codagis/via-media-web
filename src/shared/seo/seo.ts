@@ -71,7 +71,7 @@ export function siteJsonLd(): Record<string, unknown>[] {
       '@type': 'Organization',
       name: SITE.name,
       url: absoluteUrl('/'),
-      logo: absoluteUrl('/brand/app-icon-512.png'),
+      logo: absoluteUrl('/img/app-icon-512.png'),
       slogan: SITE.tagline,
     },
     {

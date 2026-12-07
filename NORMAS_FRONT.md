@@ -30,6 +30,9 @@ vale igual. Aqui ficam só as regras do front-end. O PR é aberto com o modelo e
 - **Imagens:** `<img>` sempre com `alt`, `width` e `height`, para não mexer o layout. Formato AVIF com WebP de
   reserva (`<picture>`, como no `Logo` do kit); PNG só para a imagem de partilha (OG) e ícones. Abaixo da dobra,
   `loading="lazy"`. Para gerar as versões: `sharp` (`.avif({ quality: 70 })` e `.webp({ quality: 90 })`).
+- **Ficheiros públicos:** imagens em `public/img/` (servidas em `/img/...`). Nunca dentro de uma pasta com o
+  nome de uma área privada (ex.: `/brand/...`): o servidor responderia com a SPA e o robots.txt bloquearia a
+  imagem de partilha.
 - **Contraste:** cor de texto sobre fundo com pelo menos 4.5:1. Botões com fundo `bg-royal` (não `bg-electric`)
   quando o texto é branco e pequeno.
 - **Áreas privadas:** ficam sempre `noindex`, porque herdam o meta de `routes/app/layout.tsx`. Um prefixo novo

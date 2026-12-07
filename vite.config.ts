@@ -9,7 +9,7 @@ export default defineConfig({
   plugins: [tailwindcss(), !process.env.VITEST && reactRouter()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   server: {
-    port: 5180,
+    port: 5173,
     strictPort: true,
     // Em desenvolvimento com a API real (npm run dev:http) o proxy reproduz o "mesmo site" exigido pelo cookie SameSite.
     proxy: { '/api': { target: 'http://localhost:8080', changeOrigin: false } },

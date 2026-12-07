@@ -535,9 +535,9 @@ export function Logo({
   const [file, width, height] = LOGOS[variant]
   return (
     <picture>
-      <source srcSet={`/brand/${file}.avif`} type="image/avif" />
+      <source srcSet={`/img/${file}.avif`} type="image/avif" />
       <img
-        src={`/brand/${file}.webp`}
+        src={`/img/${file}.webp`}
         alt="Via Media — Publicidade em movimento"
         width={width}
         height={height}
@@ -548,7 +548,7 @@ export function Logo({
   )
 }
 
-/** Ficheiro (em public/brand, versões .avif e .webp) e dimensões reais de cada logo. Os .png ficam para OG e ícones. */
+/** Ficheiro (em public/img, versões .avif e .webp) e dimensões reais de cada logo. Os .png ficam para OG e ícones. */
 const LOGOS = {
   horizontal: ['logo-horizontal', 520, 83],
   inverse: ['logo-horizontal-inverse', 520, 89],

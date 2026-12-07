@@ -4,14 +4,14 @@
  */
 
 /** Domínio público, sem barra no fim. Definido por ambiente em VITE_SITE_URL (ver .env.example). */
-export const SITE_URL = (import.meta.env?.VITE_SITE_URL || 'http://localhost:5180').replace(/\/+$/, '')
+export const SITE_URL = (import.meta.env?.VITE_SITE_URL || 'http://localhost:5173').replace(/\/+$/, '')
 
 export const SITE = {
   name: 'Via Media',
   tagline: 'Publicidade em movimento',
   locale: 'pt_PT',
   language: 'pt-PT',
-  defaultImage: '/brand/og-default.png',
+  defaultImage: '/img/og-default.png',
   defaultImageAlt: 'Via Media — Publicidade em movimento',
   themeColor: '#04142D',
 } as const

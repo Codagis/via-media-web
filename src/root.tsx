@@ -21,8 +21,8 @@ const queryClient = new QueryClient({
 })
 
 export const links: Route.LinksFunction = () => [
-  { rel: 'icon', type: 'image/png', href: '/brand/favicon-64.png' },
-  { rel: 'apple-touch-icon', href: '/brand/app-icon-192.png' },
+  { rel: 'icon', type: 'image/png', href: '/img/favicon-64.png' },
+  { rel: 'apple-touch-icon', href: '/img/app-icon-192.png' },
 ]
 
 /** Documento HTML comum a todas as páginas. As meta tags de cada página vêm do export `meta` da rota. */
