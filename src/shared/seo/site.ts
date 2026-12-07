@@ -38,6 +38,7 @@ export const PRIVATE_PREFIXES = [
   '/cadastro',
   '/convite',
   '/ativar',
+  '/auth',
   '/agency',
   '/brand',
   '/fleet',

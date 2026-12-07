@@ -15,13 +15,6 @@ export class ApiError extends Error {
   }
 }
 
-function readCookie(name: string) {
-  return document.cookie
-    .split('; ')
-    .find((c) => c.startsWith(name + '='))
-    ?.split('=')[1]
-}
-
 export const newIdempotencyKey = () => crypto.randomUUID()
 
 interface Options {
@@ -30,32 +23,32 @@ interface Options {
 }
 
 /**
- * Cliente único: web com cookie HttpOnly + CSRF (X-XSRF-TOKEN); erros em Problem Details tratados aqui.
- * No app Capacitor o token Bearer entra pelo mesmo ponto (shared/auth).
+ * Cliente único da API. No modo http envia o token do Keycloak (Bearer); se a API responder
+ * 401 invalid_token, renova o token e repete o pedido uma vez. Erros em Problem Details tratados aqui.
  */
 async function request<T>(method: string, path: string, body?: unknown, opts: Options = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
-  if (method !== 'GET') {
-    const xsrf = readCookie('XSRF-TOKEN')
-    if (xsrf) headers['X-XSRF-TOKEN'] = decodeURIComponent(xsrf)
-  }
   if (opts.idempotencyKey) headers['Idempotency-Key'] = opts.idempotencyKey
-  const bearer = authToken?.()
-  if (bearer) headers.Authorization = `Bearer ${bearer}`
 
-  let res: Response
-  try {
-    res = await fetch(BASE + path, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      credentials: 'same-origin',
-      signal: opts.signal,
-    })
-  } catch {
-    throw new ApiError({ type: 'about:blank', title: 'Sem ligação', status: 0, detail: 'Não foi possível contactar o servidor. Verifique a ligação.' })
+  const send = async () => {
+    const bearer = await hooks.authToken?.()
+    if (bearer) headers.Authorization = `Bearer ${bearer}`
+    try {
+      return await fetch(BASE + path, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        credentials: 'same-origin',
+        signal: opts.signal,
+      })
+    } catch {
+      throw new ApiError({ type: 'about:blank', title: 'Sem ligação', status: 0, detail: 'Não foi possível contactar o servidor. Verifique a ligação.' })
+    }
   }
+
+  let res = await send()
+  if (res.status === 401 && hooks.refreshToken && (await problemCode(res)) === 'invalid_token' && (await hooks.refreshToken())) res = await send()
   if (res.status === 204) return undefined as T
   const isProblem = (res.headers.get('Content-Type') ?? '').includes('problem+json')
   if (!res.ok || isProblem) {
@@ -65,17 +58,37 @@ async function request<T>(method: string, path: string, body?: unknown, opts: Op
     } catch {
       problem = { type: 'about:blank', title: res.statusText || 'Erro', status: res.status }
     }
-    if (res.status === 401) onUnauthorized?.()
-    throw new ApiError({ ...problem, status: problem.status ?? res.status })
+    const error = new ApiError({ ...problem, status: problem.status ?? res.status })
+    if (res.status === 401) hooks.onUnauthorized?.()
+    if (res.status === 401 || res.status === 403) hooks.onAuthProblem?.(error)
+    throw error
   }
   return (await res.json()) as T
 }
 
-let onUnauthorized: (() => void) | null = null
-let authToken: (() => string | null) | null = null
-export function configureClient(o: { onUnauthorized?: () => void; authToken?: () => string | null }) {
-  onUnauthorized = o.onUnauthorized ?? null
-  authToken = o.authToken ?? null
+/** O "code" do Problem Details sem consumir a resposta. */
+const problemCode = (res: Response) =>
+  res
+    .clone()
+    .json()
+    .then((p: ProblemDetail) => p.code)
+    .catch(() => undefined)
+
+interface ClientHooks {
+  /** Mock: a sessão simulada terminou. */
+  onUnauthorized?: () => void
+  /** Token Bearer do pedido (modo http). */
+  authToken?: () => Promise<string | null>
+  /** Renova o token depois de um 401 invalid_token; true = pode repetir o pedido. */
+  refreshToken?: () => Promise<boolean>
+  /** 401/403 com código de sessão ou conta (ex.: account_suspended, mfa_required): decide o que fazer. */
+  onAuthProblem?: (error: ApiError) => void
+}
+
+const hooks: ClientHooks = {}
+/** Liga o cliente à sessão. Cada chamada acrescenta ou substitui só os ganchos indicados. */
+export function configureClient(o: ClientHooks) {
+  Object.assign(hooks, o)
 }
 
 export const api = {
@@ -87,7 +100,8 @@ export const api = {
 
 /** Descarrega um ficheiro gerado pela API (ex.: lote SEPA) sem abrir nova janela. */
 export async function download(path: string) {
-  const res = await fetch(BASE + path, { credentials: 'same-origin' })
+  const bearer = await hooks.authToken?.()
+  const res = await fetch(BASE + path, { credentials: 'same-origin', headers: bearer ? { Authorization: `Bearer ${bearer}` } : {} })
   if (!res.ok) throw new ApiError(await res.json().catch(() => ({ type: 'about:blank', title: 'Erro', status: res.status })))
   const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'ficheiro'
   const blob = await res.blob()

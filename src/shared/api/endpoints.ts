@@ -1,4 +1,4 @@
-import { api, download, newIdempotencyKey } from './client'
+import { API_MODE, api, download, newIdempotencyKey } from './client'
 import type {
   MyPlan,
   PlanCharge,
@@ -59,6 +59,8 @@ import type {
   ClockState,
   FleetRepasse,
   CurrentUser,
+  OrgType,
+  UserStatus,
   Incident,
   IncidentType,
   InstallerJob,
@@ -157,6 +159,34 @@ export const qk = {
   admin: ['admin'] as const,
 }
 
+/** Resposta de GET /api/v1/me na API real (UserProfileDto). */
+interface MeResponse {
+  id: string
+  name: string
+  email: string
+  organizationId: string
+  organizationName: string
+  organizationType: OrgType
+  roles: Role[]
+  status: UserStatus
+  mfaEnabled: boolean
+}
+
+/** A API ainda não devolve a aprovação da conta, a marca direta nem o white label: ficam com os valores neutros. */
+const toCurrentUser = (me: MeResponse): CurrentUser => ({
+  id: me.id,
+  name: me.name,
+  email: me.email,
+  orgId: me.organizationId,
+  orgName: me.organizationName,
+  orgType: me.organizationType,
+  roles: me.roles,
+  status: me.status,
+  approval: 'APPROVED',
+  directBrand: false,
+  whiteLabel: null,
+})
+
 export const endpoints = {
   // identidade
   personas: () => api.get<Persona[]>('/mock/personas'),
@@ -167,7 +197,8 @@ export const endpoints = {
   requestPasswordReset: (email: string) => api.post<{ demoLink: string | null } | undefined>('/auth/password-reset', { email }),
   confirmPasswordReset: (token: string, password: string) => api.post<{ email: string }>('/auth/password-reset/confirm', { token, password }),
   logout: () => api.post('/auth/logout'),
-  me: () => api.get<CurrentUser>('/me'),
+  /** Na API real (GET /api/v1/me) os nomes dos campos são outros: convertidos para o modelo do front. */
+  me: () => (API_MODE === 'http' ? api.get<MeResponse>('/me').then(toCurrentUser) : api.get<CurrentUser>('/me')),
   myOrg: () => api.get<Organization>('/me/organization'),
   updateMyOrg: (body: { company?: CompanyDataInput; installDefaults?: InstallDefaults; whiteLabel?: WhiteLabel | null; payoutTracking?: boolean }) =>
     api.put<Organization>('/me/organization', body),

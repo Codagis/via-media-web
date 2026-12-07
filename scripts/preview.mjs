@@ -12,7 +12,7 @@ import { extname, join, normalize } from 'node:path'
 
 const ROOT = join(import.meta.dirname, '..', 'build', 'client')
 const PORT = Number(process.env.PORT ?? 5181)
-const PRIVATE = ['/login', '/entrar', '/cadastro', '/convite', '/ativar', '/agency', '/brand', '/fleet', '/driver', '/installer', '/admin', '/perfil']
+const PRIVATE = ['/login', '/entrar', '/cadastro', '/convite', '/ativar', '/auth', '/agency', '/brand', '/fleet', '/driver', '/installer', '/admin', '/perfil']
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript',

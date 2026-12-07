@@ -57,18 +57,36 @@ Para desenvolver com recarga automática: `docker compose stop web` no `via-medi
 | `.env.production`  | `npm run build`      | real |
 | `.env.demo`        | `npm run build:demo` | mock |
 
-As variáveis (`VITE_API_MODE`, `VITE_API_URL`, `VITE_SITE_URL`) estão descritas em `.env.example`.
+As variáveis (`VITE_API_MODE`, `VITE_API_URL`, `VITE_SITE_URL`, `VITE_KEYCLOAK_*`) estão descritas em `.env.example`.
 São todas públicas, porque vão para o browser: **nunca** pôr segredos nelas.
 
 > ⚠️ **`VITE_SITE_URL` em `.env.production` está como `https://viamedia.pt`.** Trocar pelo domínio definitivo
 > antes de publicar: é usado no canonical, no sitemap, no robots.txt e no Open Graph.
+
+## Login (API real)
+
+Em modo `http` o login é feito no Keycloak (OIDC, Authorization Code com PKCE S256), em
+`src/shared/auth/oidc.ts`, sem bibliotecas extra:
+
+- `/login` e `/entrar` mandam para o Keycloak; o regresso é em `/auth/callback`, que troca o código pelos
+  tokens e abre a área do papel da pessoa (`homePath`) ou a página que ela tentou abrir.
+- Os tokens ficam **só em memória**. Ao recarregar a página, a sessão do Keycloak devolve um token novo sem pedir
+  a palavra-passe. No `sessionStorage` fica apenas o pedido de login em curso (`state` e `code_verifier`).
+- O token de acesso (5 min) é renovado antes de expirar, no pedido seguinte à API. Ao fim de 30 minutos sem
+  interação a renovação deixa de ser feita e a sessão termina; o Keycloak termina-a de qualquer forma ao
+  fim de 10 horas.
+- Erros da API: `invalid_token` → uma renovação e, se falhar, sessão terminada; `account_not_provisioned` e
+  `account_suspended` → saída com aviso em `/login?motivo=…`; `mfa_required` → novo login com o segundo
+  fator; `account_blocked` → página de conta bloqueada.
+- "Terminar sessão" termina também a sessão no Keycloak.
+- O app (Capacitor) usa o cliente `via-media-app`.
 
 ## Estrutura
 
 ```
 src/
 ├── root.tsx              documento HTML (lang pt-PT), providers e página de erro
-├── entry.client.tsx      arranque no browser (mocks ou cookie CSRF)
+├── entry.client.tsx      arranque no browser (mocks ou contagem de atividade da sessão)
 ├── routes.ts             mapa de rotas
 ├── routes/
 │   ├── home.tsx          meta de SEO da página inicial (pré-renderizada) + pages/public/home
@@ -83,7 +101,7 @@ src/
 ├── shared/
 │   ├── seo/              seo(), noIndex(), PUBLIC_PAGES e dados do site
 │   ├── api/              cliente HTTP único, endpoints e tipos
-│   ├── auth/             sessão e guarda por perfil
+│   ├── auth/             login OIDC, sessão e guarda por perfil
 │   ├── ui/ lib/ map/ native/
 └── mocks/                backend simulado (MSW)
 ```
@@ -143,7 +161,7 @@ No app não há site público: a página inicial abre direto o login.
 
 ## Pendências conhecidas
 
-- **Domínio:** definir o domínio definitivo (`VITE_SITE_URL`).
+- **Domínio:** definir o domínio definitivo (`VITE_SITE_URL`) e o do Keycloak (`VITE_KEYCLOAK_URL`).
 - **`npm audit`:**
   - `zod` 3 tem um alerta: passar a zod 4 exige `@hookform/resolvers` 5 e rever os esquemas das telas;
   - `tar` vem do `@capacitor/cli` (ferramenta de build, não vai para o browser).

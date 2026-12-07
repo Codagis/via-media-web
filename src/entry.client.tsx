@@ -4,7 +4,7 @@ import { HydratedRouter } from 'react-router/dom'
 /**
  * Arranque no browser.
  * - mock: liga o backend simulado (MSW) antes de hidratar, como no protótipo. Sai à medida que as telas ligam à API.
- * - http: pede o cookie CSRF à API real antes do primeiro pedido.
+ * - http: API real com login pelo Keycloak (shared/auth/oidc); começa a contar o tempo sem uso da sessão.
  * A condição usa import.meta.env diretamente para o build de produção (http) não levar o código dos mocks.
  */
 async function boot() {
@@ -18,7 +18,8 @@ async function boot() {
     const { now } = await endpoints.clock()
     useClock.getState().setServerNow(now)
   } else {
-    await fetch(`${import.meta.env.VITE_API_URL ?? '/api'}/v1/auth/csrf`, { credentials: 'same-origin' }).catch(() => null)
+    const { startActivityTracking } = await import('@/shared/auth/oidc')
+    startActivityTracking()
   }
   startTransition(() => {
     hydrateRoot(

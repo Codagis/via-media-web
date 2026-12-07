@@ -17,6 +17,7 @@ export default [
     route('entrar', 'routes/app/entrar.tsx'),
     route('entrar/esqueci', 'routes/app/entrar-esqueci.tsx'),
     route('entrar/nova-senha/:token', 'routes/app/entrar-nova-senha.tsx'),
+    route('auth/callback', 'routes/app/auth-callback.tsx'),
     route('cadastro', 'routes/app/cadastro.tsx'),
     route('convite/:token', 'routes/app/convite.tsx'),
     route('ativar/:token', 'routes/app/ativar.tsx'),

@@ -1,6 +1,7 @@
 import { AccountAlertBanner } from '@/components/account/AccountAlerts'
 import { API_MODE } from '@/shared/api/client'
 import { endpoints, qk } from '@/shared/api/endpoints'
+import { logout as oidcLogout } from '@/shared/auth/oidc'
 import { useMe } from '@/shared/auth/session'
 import { useClock, useNow } from '@/shared/lib/clock'
 import { dateTime, relative, ROLE } from '@/shared/lib/format'
@@ -26,6 +27,8 @@ export function useLogout() {
   const qc = useQueryClient()
   const navigate = useNavigate()
   return async () => {
+    // API real: termina a sessão também no Keycloak (volta à página de login).
+    if (API_MODE === 'http') return oidcLogout()
     await endpoints.logout().catch(() => null)
     qc.clear()
     navigate('/login', { replace: true })

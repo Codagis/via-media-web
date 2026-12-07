@@ -1,0 +1,31 @@
+import { endpoints, qk } from '@/shared/api/endpoints'
+import { homePath } from '@/shared/auth/session'
+import { completeLogin } from '@/shared/auth/oidc'
+import { useQueryClient } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router'
+
+/** Páginas de onde não faz sentido "voltar" depois do login: segue para a área do papel. */
+const ENTRY_PAGES = ['/', '/login', '/entrar']
+
+/** Estado e ações de AuthCallbackPage: conclui o login do Keycloak e abre a página certa. */
+export function useAuthCallbackPage() {
+  const qc = useQueryClient()
+  const navigate = useNavigate()
+  const { search } = useLocation()
+  const [failure, setFailure] = useState<string | null>(null)
+  useEffect(() => {
+    completeLogin(search)
+      .then(async (returnTo) => {
+        qc.clear()
+        // Erros de conta (sem conta, suspensa, sem segundo fator) são tratados pela sessão: terminam ou repetem o login.
+        const me = await qc.fetchQuery({ queryKey: qk.me, queryFn: endpoints.me })
+        const target = ENTRY_PAGES.includes(returnTo.split('?')[0]) ? homePath(me) : returnTo
+        navigate(target, { replace: true })
+      })
+      .catch((e: unknown) => {
+        if (e instanceof Error && !('problem' in e)) setFailure(e.message)
+      })
+  }, [search, qc, navigate])
+  return { failure }
+}

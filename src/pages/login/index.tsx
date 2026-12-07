@@ -3,12 +3,13 @@ import { API_MODE } from '@/shared/api/client'
 import { ROLE } from '@/shared/lib/format'
 import { Button, ErrorBox, Loading, Logo, Notice } from '@/shared/ui/kit'
 import { ArrowRight, Car, LogIn, UserPlus } from 'lucide-react'
-import { Link } from 'react-router'
+import { Link, Navigate } from 'react-router'
 import { ICON, useLoginPage } from './container'
 import './style.css'
 
 export default function LoginPage() {
-  const { navigate, expired, personas, enter } = useLoginPage()
+  const { expired, personas, enter, reason, signIn, home } = useLoginPage()
+  if (home) return <Navigate to={home} replace />
   return (
     <AuthShell>
       <Logo variant="horizontal" className="mb-8 h-9 w-auto lg:hidden" />
@@ -67,8 +68,13 @@ export default function LoginPage() {
         </>
       ) : (
         <>
-          <p className="mt-1 text-sm text-muted">Use a sua conta Via Media. Agência e administração usam autenticação em dois passos.</p>
-          <Button size="lg" className="mt-6" icon={<ArrowRight className="size-4" />} onClick={() => navigate('/entrar')}>
+          <p className="mt-1 text-sm text-muted">Use a sua conta Via Media. A equipa da Via Media e quem ativou o segundo fator confirmam com um código.</p>
+          {reason && (
+            <Notice tone={reason.tone} className="mt-4" title={reason.title}>
+              {reason.text}
+            </Notice>
+          )}
+          <Button size="lg" className="mt-6" icon={<ArrowRight className="size-4" />} onClick={signIn}>
             Entrar com conta Via Media
           </Button>
           <p className="mt-4 text-[13px] text-muted">

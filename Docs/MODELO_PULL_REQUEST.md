@@ -128,7 +128,7 @@ _Resultados do Lighthouse (Performance / Acessibilidade / Boas práticas / SEO):
 - [ ] Sem impacto de segurança.
 - [ ] Nenhum segredo, token, senha ou dado pessoal no código, em `.env.*` versionados, em `console.log`, na URL
       ou neste PR.
-- [ ] Sessão só pelos cookies da API: nada de tokens em `localStorage` / `sessionStorage`.
+- [ ] Tokens só em memória (`src/shared/auth/oidc.ts`): nada de tokens em `localStorage` / `sessionStorage`.
 - [ ] Identificadores do próprio utilizador/organização vêm da sessão (`useMe`), não de parâmetros da URL.
 - [ ] Rotas privadas dentro de `routes/app/` (com `AreaGate` e `noindex`).
 - [ ] O que a tela esconde por perfil também é negado pela API (nenhuma regra de permissão só no front).

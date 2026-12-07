@@ -12,6 +12,9 @@ COPY . .
 # Endereço público do site (canonical, sitemap, Open Graph). Tem precedência sobre o valor do .env.http.
 ARG VITE_SITE_URL=http://localhost:5173
 ENV VITE_SITE_URL=${VITE_SITE_URL}
+# Endereço público do Keycloak (o browser vai lá para o login).
+ARG VITE_KEYCLOAK_URL=http://localhost:8180
+ENV VITE_KEYCLOAK_URL=${VITE_KEYCLOAK_URL}
 RUN npx react-router build --mode http
 
 # ---------- 2) Runtime: nginx sem privilégios a servir build/client e a passar /api para a API ----------

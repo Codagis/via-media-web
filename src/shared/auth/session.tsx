@@ -1,11 +1,12 @@
 import { useEffect, type ReactNode } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { Navigate, useLocation } from 'react-router'
 import { create } from 'zustand'
-import { ApiError, configureClient } from '@/shared/api/client'
+import { API_MODE, ApiError, configureClient } from '@/shared/api/client'
 import { endpoints, qk } from '@/shared/api/endpoints'
 import type { CurrentUser, Role } from '@/shared/api/types'
-import { Loading } from '@/shared/ui/kit'
+import { ErrorBox, Loading } from '@/shared/ui/kit'
+import { accessToken, isAuthenticated, login, logout, refresh } from './oidc'
 
 export type Area = 'agency' | 'brand' | 'fleet' | 'driver' | 'installer' | 'admin'
 
@@ -35,19 +36,53 @@ export const useSessionFlag = create<{ expired: boolean; setExpired: (v: boolean
   setExpired: (expired) => set({ expired }),
 }))
 
+/** A pessoa autenticada. No modo http, sem sessão no Keycloak não chama a API (fica sem dados). */
 export function useMe() {
   return useQuery({
     queryKey: qk.me,
     queryFn: endpoints.me,
+    enabled: API_MODE !== 'http' || isAuthenticated(),
     retry: false,
     staleTime: 5 * 60_000,
   })
+}
+
+/** Depois de pedir um login novo com o segundo fator, não volta a pedir durante este tempo (evita ciclos). */
+const MFA_RETRY_KEY = 'via-media.mfa-retry'
+const MFA_RETRY_WINDOW_MS = 2 * 60_000
+
+/** O que fazer com cada erro de sessão ou de conta devolvido pela API (modo http). */
+function handleAuthProblem(error: ApiError, qc: QueryClient) {
+  switch (error.problem.code) {
+    case 'invalid_token':
+      // Já se tentou renovar: o login acabou (30 min sem uso, 10 h no total ou sessão terminada noutro lado).
+      return logout('expirada')
+    case 'account_not_provisioned':
+      return logout('sem-conta')
+    case 'account_suspended':
+      return logout('suspensa')
+    case 'mfa_required': {
+      const last = Number(sessionStorage.getItem(MFA_RETRY_KEY) ?? 0)
+      if (Date.now() - last < MFA_RETRY_WINDOW_MS) return logout('segundo-fator')
+      sessionStorage.setItem(MFA_RETRY_KEY, String(Date.now()))
+      return void login({ prompt: 'login' })
+    }
+    case 'step_up_required':
+      return void login({ prompt: 'login', maxAge: 0 })
+    case 'account_blocked':
+      // Conta bloqueada: só leitura. Recarregar o perfil mostra o aviso de conta bloqueada nas áreas.
+      return void qc.invalidateQueries({ queryKey: qk.me })
+  }
 }
 
 export function SessionWatcher() {
   const qc = useQueryClient()
   const setExpired = useSessionFlag((s) => s.setExpired)
   useEffect(() => {
+    if (API_MODE === 'http') {
+      configureClient({ authToken: accessToken, refreshToken: refresh, onAuthProblem: (error) => handleAuthProblem(error, qc) })
+      return
+    }
     configureClient({
       onUnauthorized: () => {
         // Só uma sessão que existia pode "expirar"; o 401 inicial de quem ainda não entrou é normal.
@@ -60,11 +95,22 @@ export function SessionWatcher() {
   return null
 }
 
-/** As rotas escondem telas por perfil, mas quem decide o acesso é sempre a API. */
+/**
+ * Só deixa entrar quem tem um papel da área; os outros vão para a área do seu papel.
+ * No modo http, sem sessão abre o login do Keycloak e volta a esta página. Quem decide o acesso é sempre a API.
+ */
 export function RequireArea({ area, children }: { area: Area; children: ReactNode }) {
-  const { data: me, isLoading, error } = useMe()
   const location = useLocation()
+  const needsLogin = API_MODE === 'http' && !isAuthenticated()
+  const { data: me, isLoading, error } = useMe()
+  useEffect(() => {
+    if (needsLogin) void login({ returnTo: location.pathname + location.search })
+  }, [needsLogin, location.pathname, location.search])
+  if (needsLogin) return <Loading label="A abrir o login…" />
   if (isLoading) return <Loading label="A validar sessão…" />
+  // Erros de sessão ou de conta já estão a ser tratados (novo login ou fim de sessão); os outros mostram-se.
+  if (API_MODE === 'http' && error)
+    return error instanceof ApiError && (error.status === 401 || error.status === 403) ? <Loading label="A validar sessão…" /> : <ErrorBox error={error} />
   if (!me || (error instanceof ApiError && error.status === 401)) return <Navigate to="/login" replace state={{ from: location.pathname }} />
   if (!hasAnyRole(me, AREA_ROLES[area])) return <Navigate to={homePath(me)} replace />
   return <>{children}</>
