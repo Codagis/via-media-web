@@ -1,0 +1,466 @@
+import type { AccountInvite, AccountInviteInput, DriverProfile, OrgType, Organization, Role, SignupInput, SignupType, User } from '@/shared/api/types'
+import { DEFAULT_INSTALL_DEFAULTS, ROLE } from '@/shared/lib/format'
+import { audit, getDb, newId, notify, nowIso, nowMs, platformUsers, setSession } from '../db'
+import { accountInviteErrors, COMPANY_KIND, nifKey, type TakenAccounts } from '../domain/accounts'
+import { isValidIban, isValidNif, makeNif, makePtIban } from '../domain/fiscal'
+import { addVehicle, checkVehicle } from './fleet'
+import { checkProfile, toCurrentUser } from './identity'
+import { badRequest, conflict, find, forbidden, Problem, requireRoles, route } from './http'
+import { agencyPlan, planHas } from '../domain/plans'
+import { isEmail, isPostalCode } from '@/shared/lib/fields'
+import { rolesFromPerms } from '@/shared/lib/teamAccess'
+import { teamRolesOf } from '../domain/team'
+import { cleanPerms } from './team'
+import { trackSignup } from '../domain/insights'
+import { applyPlan, DEFAULT_PLAN_ID, plansOf } from '../domain/plans'
+
+const ROLE_OF: Record<SignupType, Role> = {
+  AGENCY: 'AGENCY_ADMIN',
+  FLEET: 'FLEET_MANAGER',
+  INDEPENDENT: 'INDEPENDENT_DRIVER',
+  INSTALLER: 'INSTALLER',
+}
+
+/** Tipos em que a conta nasce com uma empresa: os dados são os da empresa, e a pessoa é o responsável. */
+const COMPANY_TYPE: Partial<Record<SignupType, OrgType>> = { AGENCY: 'AGENCY', FLEET: 'FLEET', INSTALLER: 'INSTALLER_COMPANY' }
+
+const digits = (n: number) => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('')
+const pick = <T>(list: T[]) => list[Math.floor(Math.random() * list.length)]
+const letters = () => Array.from({ length: 2 }, () => 'ABCDEFGHJKLMNPRSTUVXZ'[Math.floor(Math.random() * 21)]).join('')
+
+const COMPANY_NAME: Partial<Record<SignupType, string>> = { AGENCY: 'Publicidade Exemplo', FLEET: 'Frota Exemplo', INSTALLER: 'Instalações Exemplo' }
+
+const INVITE_DAYS = 7
+
+/** Empresa e responsável: o cadastro público cria a conta pendente, a ativação de um convite da administração já aprovada. */
+function createAccount(
+  type: SignupType,
+  company: Pick<Organization, 'name' | 'nif' | 'email' | 'address' | 'postalCode' | 'approval' | 'ibanRequest' | 'vatRegime' | 'installerFor'> & {
+    directBrand: boolean
+  },
+  profile: DriverProfile,
+  planId?: string,
+) {
+  const d = getDb()
+  const now = nowIso()
+  const { directBrand, ...fields } = company
+  const o: Organization = {
+    id: newId(),
+    type: COMPANY_TYPE[type] ?? 'INDEPENDENT',
+    ...fields,
+    iban: null,
+    ibanProofName: null,
+    managerName: profile.name,
+    managerEmail: profile.email,
+    managerPhone: profile.phone,
+    paymentModel: type === 'FLEET' ? 'VIA_FLEET' : type === 'INDEPENDENT' ? 'DIRECT' : null,
+    reputation: type === 'FLEET' || type === 'INDEPENDENT' ? 80 : null,
+    createdAt: now,
+    ...(type === 'AGENCY' ? { installDefaults: { ...DEFAULT_INSTALL_DEFAULTS }, directBrand, servicePackage: 'WITH_PAYMENTS' as const } : {}),
+  }
+  // A empresa de publicidade entra no plano que escolheu (sem escolha, no de base).
+  if (type === 'AGENCY') {
+    const plans = plansOf(d).filter((p) => !p.archived)
+    applyPlan(o, plans.find((p) => p.id === planId) ?? plans.find((p) => p.id === DEFAULT_PLAN_ID) ?? plans[0])
+  }
+  d.orgs.push(o)
+  const user: User = { id: newId(), orgId: o.id, ...profile, roles: [ROLE_OF[type]], status: 'ACTIVE', createdAt: now, signedUp: true }
+  d.users.push(user)
+  return { org: o, user }
+}
+
+function takenAccounts(): TakenAccounts {
+  const d = getDb()
+  const open = d.accountInvites.filter((i) => inviteStatus(i) === 'PENDING')
+  return {
+    emails: new Set([...d.users.map((u) => u.email), ...open.map((i) => i.email)].map((e) => e.toLowerCase())),
+    nifs: new Set([
+      ...d.orgs.map((o) => nifKey(o.type, o.nif)),
+      ...open.filter((i) => i.kind !== 'TEAM').map((i) => nifKey(COMPANY_KIND[i.kind as keyof typeof COMPANY_KIND].orgType, i.nif)),
+    ]),
+  }
+}
+
+function inviteStatus(i: AccountInvite) {
+  if (i.status === 'PENDING' && Date.parse(i.expiresAt) < nowMs()) i.status = 'EXPIRED'
+  return i.status
+}
+
+/** O instalador é cadastrado pela empresa de publicidade; as outras contas, pela Via Media. */
+const invitedBy = (i: AccountInvite) => (i.agencyOrgId ? (getDb().orgs.find((o) => o.id === i.agencyOrgId)?.name ?? null) : null)
+
+function openInvite(token: string) {
+  const i = getDb().accountInvites.find((x) => x.link.endsWith(`/ativar/${token}`))
+  if (!i) throw new Problem(404, 'Convite não encontrado', 'Este link de ativação não existe.', 'INVITATION_NOT_FOUND')
+  const status = inviteStatus(i)
+  const by = invitedBy(i)
+  if (status === 'EXPIRED')
+    throw conflict(by ? `Este link expirou. Peça um novo a ${by}.` : 'Este link expirou. Peça um novo à Via Media.', 'INVITATION_EXPIRED')
+  if (status === 'CANCELLED') throw conflict('Este convite foi cancelado pela Via Media.', 'INVITATION_CANCELLED')
+  if (status === 'ACCEPTED') throw conflict('Esta conta já foi ativada. Entre com ela.', 'INVITATION_USED')
+  return i
+}
+
+/** A mesma regra da API: pelo menos 10 caracteres, com letras e números. */
+function passwordProblem(v: unknown) {
+  const p = typeof v === 'string' ? v : ''
+  return p.length < 10 || !/[A-Za-z]/.test(p) || !/\d/.test(p) ? 'Pelo menos 10 caracteres, com letras e números.' : ''
+}
+
+export const signupHandlers = [
+  /** Só na demonstração: dados fictícios válidos, para simular um cadastro sem inventar NIF e IBAN. */
+  route.get(
+    '/mock/signup-example',
+    ({ url }) => {
+      const type = url.searchParams.get('type') as SignupType
+      // Um nome que ainda ninguém usa na demonstração: dois iguais no login confundem.
+      const used = new Set(getDb().users.map((u) => u.name))
+      const names = [
+        'Tomás Rocha',
+        'Beatriz Lima',
+        'Miguel Teixeira',
+        'Rita Fonseca',
+        'Duarte Pinto',
+        'Leonor Matias',
+        'Gonçalo Brito',
+        'Mariana Lopes',
+        'Afonso Ramos',
+        'Carolina Neves',
+      ].filter((n) => !used.has(n))
+      const name = names.length ? pick(names) : `Pessoa Exemplo ${digits(3)}`
+      const slug = name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, '.')
+      const isCompany = !!COMPANY_TYPE[type]
+      const hasIban = type !== 'INSTALLER'
+      const example: Omit<SignupInput, 'type' | 'directBrand' | 'password'> = {
+        companyName: isCompany ? `${COMPANY_NAME[type]} ${digits(3)}, Lda.` : '',
+        companyEmail: isCompany ? `geral.${digits(3)}@exemplo.pt` : '',
+        address: isCompany ? `Rua do Exemplo ${digits(2)}` : '',
+        postalCode: isCompany ? `1000-${digits(3)}` : '',
+        vatRegime: 'EXEMPT',
+        name,
+        email: `${slug}.${digits(3)}@exemplo.pt`,
+        phone: `+351 9${digits(8)}`,
+        nif: makeNif((isCompany ? '5' : '2') + digits(7)),
+        iban: hasIban ? makePtIban(`0035${digits(17)}`) : '',
+        ibanProofName: hasIban ? 'comprovativo_bancario_exemplo.pdf' : '',
+        vehicle: {
+          plate: `${letters()}-${digits(2)}-${letters()}`,
+          brand: 'Toyota',
+          model: 'Corolla',
+          year: 2021,
+          bodyType: 'Sedan',
+          district: 'Lisboa',
+          municipality: 'Sintra',
+          certificateFrontName: 'certificado_matricula_frente.jpg',
+          certificateBackName: 'certificado_matricula_verso.jpg',
+        },
+      }
+      return example
+    },
+    { auth: false },
+  ),
+
+  route.post(
+    '/signup',
+    ({ body }) => {
+      const d = getDb()
+      const type = body.type as SignupType
+      const role = ROLE_OF[type]
+      if (!role) throw badRequest('Escolha o tipo de conta.')
+      // O instalador entra sempre pela empresa de publicidade ou pela marca que trabalha com ele.
+      if (type === 'INSTALLER') throw badRequest('O instalador é cadastrado pela empresa de publicidade ou pela marca com quem trabalha.')
+      const orgType = COMPANY_TYPE[type]
+      const companyName = String(body.companyName ?? '').trim()
+      const companyEmail = String(body.companyEmail ?? '').trim()
+      const address = String(body.address ?? '').trim()
+      const postalCode = String(body.postalCode ?? '').trim()
+      const nif = String(body.nif ?? '').replace(/\D/g, '')
+      const iban = String(body.iban ?? '')
+        .replace(/\s+/g, '')
+        .toUpperCase()
+      const ibanProofName = String(body.ibanProofName ?? '').trim()
+
+      // Numa empresa o NIF é o dela; só o motorista tem NIF próprio.
+      const { profile, errors } = checkProfile(orgType ? { ...body, nif: '' } : body, null, type === 'INDEPENDENT')
+      if (orgType) {
+        if (companyName.length < 2) errors.companyName = 'Indique o nome da empresa.'
+        if (!isEmail(companyEmail)) errors.companyEmail = 'E-mail inválido.'
+        if (address.length < 5) errors.address = 'Indique a morada.'
+        if (!isPostalCode(postalCode)) errors.postalCode = 'Use o formato 1234-567.'
+        if (!isValidNif(nif)) errors.nif = 'NIF inválido.'
+        else if (d.orgs.some((o) => o.type === orgType && o.nif === nif)) errors.nif = 'Já existe uma empresa com este NIF.'
+      }
+      if (!isValidIban(iban)) errors.iban = 'IBAN inválido: confira as letras e os algarismos.'
+      if (!ibanProofName) errors.ibanProofName = 'Anexe o comprovativo bancário.'
+      if (type === 'INDEPENDENT') {
+        if (!['EXEMPT', 'NORMAL'].includes(body.vatRegime)) errors.vatRegime = 'Indique se está isento de IVA ou no regime normal.'
+        Object.assign(errors, checkVehicle(body.vehicle ?? {}))
+      }
+      if (type === 'AGENCY' && !plansOf(d).some((p) => p.id === body.planId && !p.archived)) errors.planId = 'Escolha um plano.'
+      if (passwordProblem(body.password)) errors.password = passwordProblem(body.password)
+      if (Object.keys(errors).length) throw badRequest('Verifique os dados do cadastro.', errors)
+
+      const { org: o, user } = createAccount(
+        type,
+        {
+          name: orgType ? companyName : profile.name,
+          nif: orgType ? nif : profile.nif,
+          email: orgType ? companyEmail : profile.email,
+          address,
+          postalCode: orgType ? postalCode : undefined,
+          approval: 'PENDING',
+          // O IBAN fica a aguardar a validação da administração, tal como a conta.
+          ibanRequest: iban ? { iban, proofName: ibanProofName, requestedAt: nowIso(), status: 'PENDING' } : null,
+          vatRegime: type === 'INDEPENDENT' ? body.vatRegime : undefined,
+          directBrand: !!body.directBrand,
+        },
+        profile,
+        body.planId,
+      )
+      user.demoPassword = String(body.password)
+      if (type === 'INDEPENDENT') addVehicle(o.id, user, body.vehicle)
+      notify(
+        platformUsers('PLATFORM_ADMIN'),
+        'Conta para validar',
+        `${o.name} criou uma conta: ${o.directBrand ? 'marca com campanhas próprias' : ROLE[role]}.`,
+        '/admin/accounts',
+      )
+      audit(user.name, 'signup', `user/${user.id}`, null, { type, orgId: o.id })
+      setSession(user.id)
+      return toCurrentUser(user)
+    },
+    { auth: false },
+  ),
+
+  // --- contas criadas pela administração: a pessoa ativa-as pelo link que segue por e-mail ------------
+  /** A página de cadastro regista até onde cada registo chegou (para o funil do painel). */
+  route.post(
+    '/signup/track',
+    ({ body }) => {
+      const type = body?.type
+      if (!['FLEET', 'INDEPENDENT', 'AGENCY'].includes(type)) throw badRequest('Tipo inválido.')
+      const step = ['STARTED', 'ERROR', 'DONE'].includes(body?.step) ? body.step : 'STARTED'
+      const t = trackSignup({
+        id: body?.id ? String(body.id) : undefined,
+        type,
+        step,
+        errorGroup: body?.errorGroup ? String(body.errorGroup).slice(0, 60) : undefined,
+        orgId: body?.orgId ? String(body.orgId) : undefined,
+      })
+      return { id: t.id }
+    },
+    { auth: false },
+  ),
+
+  route.get('/admin/account-invites', ({ user }) => {
+    requireRoles(user, 'PLATFORM_ADMIN')
+    const d = getDb()
+    for (const i of d.accountInvites) inviteStatus(i)
+    return [...d.accountInvites].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  }),
+
+  route.post('/admin/account-invites', ({ user, body }) => {
+    requireRoles(user, 'PLATFORM_ADMIN')
+    if (body.kind === 'INSTALLER') throw badRequest('O instalador é cadastrado pela empresa de publicidade ou pela marca com quem trabalha.')
+    const team = body.kind === 'TEAM'
+    const input: AccountInviteInput = {
+      kind: body.kind,
+      roles: team && Array.isArray(body.roles) ? body.roles : [],
+      companyName: team ? '' : String(body.companyName ?? '').trim(),
+      nif: team ? '' : String(body.nif ?? '').replace(/\D/g, ''),
+      name: String(body.name ?? '').trim(),
+      email: String(body.email ?? '').trim(),
+      phone: String(body.phone ?? '').trim(),
+    }
+    // Equipa: os acessos vêm do cargo (ou das permissões ajustadas só para a pessoa).
+    if (team && body.teamRoleId) {
+      const role = find(teamRolesOf(), String(body.teamRoleId), 'Cargo')
+      input.teamRoleId = role.id
+      input.perms = body.perms ? cleanPerms(body.perms) : null
+      input.roles = rolesFromPerms(input.perms ?? role.perms)
+    }
+    const errors = accountInviteErrors(input, takenAccounts())
+    if (Object.keys(errors).length) throw badRequest('Verifique os dados da conta.', errors)
+    const token = Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => b.toString(16).padStart(2, '0')).join('')
+    const invite: AccountInvite = {
+      id: newId(),
+      ...input,
+      link: `${location.origin}/ativar/${token}`,
+      expiresAt: new Date(nowMs() + INVITE_DAYS * 86_400_000).toISOString(),
+      status: 'PENDING',
+      createdById: user.id,
+      createdByName: user.name,
+      createdAt: nowIso(),
+    }
+    getDb().accountInvites.push(invite)
+    audit(user.name, 'account_invite.create', `account_invite/${invite.id}`, null, {
+      kind: input.kind,
+      email: input.email,
+      roles: input.roles,
+      nif: input.nif || undefined,
+    })
+    return invite
+  }),
+
+  route.post('/admin/account-invites/:id/cancel', ({ user, params }) => {
+    requireRoles(user, 'PLATFORM_ADMIN')
+    const i = find(getDb().accountInvites, params.id, 'Convite')
+    if (inviteStatus(i) !== 'PENDING') throw conflict('Este convite já não está por ativar.')
+    i.status = 'CANCELLED'
+    audit(user.name, 'account_invite.cancel', `account_invite/${i.id}`, { status: 'PENDING' }, { status: 'CANCELLED' })
+    return i
+  }),
+
+  route.get(
+    '/account-invites/:token',
+    ({ params }) => {
+      const i = openInvite(params.token)
+      return { kind: i.kind, roles: i.roles, companyName: i.companyName, name: i.name, email: i.email, phone: i.phone, invitedBy: invitedBy(i) }
+    },
+    { auth: false },
+  ),
+
+  route.post(
+    '/account-invites/:token/accept',
+    ({ params, body }) => {
+      const d = getDb()
+      const i = openInvite(params.token)
+      const { profile, errors } = checkProfile({ name: body.name, phone: body.phone, email: i.email, nif: '' }, null, false)
+      if (errors.email) throw conflict('Já existe uma conta com este e-mail. Entre com ela.', 'EMAIL_TAKEN')
+      const companyEmail = String(body.companyEmail ?? '').trim()
+      const address = String(body.address ?? '').trim()
+      const postalCode = String(body.postalCode ?? '').trim()
+      if (i.kind !== 'TEAM') {
+        if (!isEmail(companyEmail)) errors.companyEmail = 'E-mail inválido.'
+        if (address.length < 5) errors.address = 'Indique a morada.'
+        if (!isPostalCode(postalCode)) errors.postalCode = 'Use o formato 1234-567.'
+      }
+      if (passwordProblem(body.password)) errors.password = passwordProblem(body.password)
+      if (Object.keys(errors).length) throw badRequest('Verifique os dados.', errors)
+
+      let user: User
+      if (i.kind === 'TEAM') {
+        const platform = d.orgs.find((o) => o.type === 'PLATFORM')!
+        user = {
+          id: newId(),
+          orgId: platform.id,
+          ...profile,
+          roles: i.roles,
+          teamRoleId: i.teamRoleId,
+          perms: i.perms ?? null,
+          status: 'ACTIVE',
+          createdAt: nowIso(),
+          signedUp: true,
+        }
+        d.users.push(user)
+      } else {
+        const kind = COMPANY_KIND[i.kind]
+        if (d.orgs.some((o) => o.type === kind.orgType && o.nif === i.nif))
+          throw conflict('Já existe uma empresa com este NIF. Fale com a Via Media.', 'NIF_TAKEN')
+        // Foi a Via Media (ou, no instalador, a empresa de publicidade) que criou a empresa: a conta nasce aprovada.
+        // O IBAN continua a passar pela validação.
+        user = createAccount(
+          kind.signup,
+          {
+            name: i.companyName,
+            nif: i.nif,
+            email: companyEmail,
+            address,
+            postalCode,
+            approval: 'APPROVED',
+            ibanRequest: null,
+            directBrand: kind.directBrand,
+            installerFor: i.agencyOrgId ? [i.agencyOrgId] : undefined,
+          },
+          profile,
+        ).user
+        const area = kind.orgType === 'FLEET' ? '/fleet/company' : kind.orgType === 'AGENCY' ? '/agency/company' : null
+        if (area)
+          notify(
+            [user.id],
+            'Complete os dados da empresa',
+            'Envie o IBAN com o comprovativo bancário e os documentos da empresa para a Via Media validar.',
+            area,
+          )
+      }
+      user.demoPassword = String(body.password)
+      i.status = 'ACCEPTED'
+      setSession(user.id)
+      notify(
+        [i.createdById],
+        'Conta ativada',
+        i.kind === 'TEAM' ? `${user.name} ativou a conta da equipa.` : `${i.companyName}: ${user.name} ativou a conta.`,
+        i.kind === 'INSTALLER' ? '/agency/installers' : '/admin/users',
+      )
+      audit(user.name, 'account_invite.accept', `account_invite/${i.id}`, { status: 'PENDING' }, { status: 'ACCEPTED', userId: user.id })
+      return toCurrentUser(user)
+    },
+    { auth: false },
+  ),
+
+  // --- instaladores da empresa de publicidade: o primeiro cadastro é sempre feito por ela, pelo NIF -----------
+  route.get('/agency/installers', ({ user }) => {
+    requireRoles(user, 'AGENCY_ADMIN', 'AGENCY_USER')
+    const d = getDb()
+    const linked = d.orgs.filter((o) => o.type === 'INSTALLER_COMPANY' && o.installerFor?.includes(user.orgId))
+    const invites = d.accountInvites.filter((i) => i.kind === 'INSTALLER' && i.agencyOrgId === user.orgId && inviteStatus(i) === 'PENDING')
+    return { linked: linked.map((o) => ({ ...o, users: d.users.filter((u) => u.orgId === o.id).map((u) => u.name) })), invites }
+  }),
+
+  /** Se o instalador já tem conta na Via Media, basta o NIF: fica ligado também a esta empresa. */
+  route.get('/agency/installers/lookup', ({ user, url }) => {
+    requireRoles(user, 'AGENCY_ADMIN', 'AGENCY_USER')
+    const nif = String(url.searchParams.get('nif') ?? '').replace(/\D/g, '')
+    if (!isValidNif(nif)) throw badRequest('NIF inválido.', { nif: 'NIF inválido.' })
+    const o = getDb().orgs.find((x) => x.type === 'INSTALLER_COMPANY' && x.nif === nif)
+    return o ? { id: o.id, name: o.name, linked: !!o.installerFor?.includes(user.orgId) } : null
+  }),
+
+  route.post('/agency/installers', ({ user, body }) => {
+    requireRoles(user, 'AGENCY_ADMIN', 'AGENCY_USER')
+    const d = getDb()
+    const agency = getDb().orgs.find((o) => o.id === user.orgId)!
+    if (!planHas(agencyPlan(d, agency.id), 'INSTALLERS')) throw forbidden('A gestão de instaladores não está incluída no seu plano.')
+    const nif = String(body.nif ?? '').replace(/\D/g, '')
+    const existing = d.orgs.find((o) => o.type === 'INSTALLER_COMPANY' && o.nif === nif)
+    if (existing) {
+      // Atribuição automática: o mesmo instalador trabalha para mais de uma empresa.
+      if (existing.installerFor?.includes(user.orgId)) throw conflict('Este instalador já trabalha consigo.')
+      existing.installerFor = [...(existing.installerFor ?? []), user.orgId]
+      notify(
+        d.users.filter((u) => u.orgId === existing.id).map((u) => u.id),
+        'Nova empresa de publicidade',
+        `${agency.name} passou a trabalhar consigo. As campanhas dela já aparecem na sua lista.`,
+        '/installer',
+      )
+      audit(user.name, 'installer.link', `organization/${existing.id}`, null, { agency: agency.name })
+      return { linked: existing.name, invite: null }
+    }
+    const input: AccountInviteInput = {
+      kind: 'INSTALLER',
+      roles: [],
+      companyName: String(body.companyName ?? '').trim(),
+      nif,
+      name: String(body.name ?? '').trim(),
+      email: String(body.email ?? '').trim(),
+      phone: String(body.phone ?? '').trim(),
+    }
+    const errors = accountInviteErrors(input, takenAccounts())
+    if (Object.keys(errors).length) throw badRequest('Verifique os dados do instalador.', errors)
+    const token = Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => b.toString(16).padStart(2, '0')).join('')
+    const invite: AccountInvite = {
+      id: newId(),
+      ...input,
+      agencyOrgId: user.orgId,
+      link: `${location.origin}/ativar/${token}`,
+      expiresAt: new Date(nowMs() + INVITE_DAYS * 86_400_000).toISOString(),
+      status: 'PENDING',
+      createdById: user.id,
+      createdByName: user.name,
+      createdAt: nowIso(),
+    }
+    d.accountInvites.push(invite)
+    audit(user.name, 'installer.invite', `account_invite/${invite.id}`, null, { companyName: input.companyName, nif })
+    return { linked: null, invite }
+  }),
+]

@@ -1,0 +1,9 @@
+node_modules
+build
+.react-router
+android
+ios
+*.local
+*.tsbuildinfo
+.claude
+.DS_Store

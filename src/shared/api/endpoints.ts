@@ -1,0 +1,423 @@
+import { api, download, newIdempotencyKey } from './client'
+import type {
+  MyPlan,
+  PlanCharge,
+  ServicePlan,
+  ServicePlanInput,
+  Perms,
+  TeamRoleDef,
+  PaymentProof,
+  AccountAlert,
+  AccountAlertInput,
+  AdminVehicleRow,
+  BlockedAccountInfo,
+  CatalogExtra,
+  PasswordLoginResult,
+  BecomeIndependentInput,
+  DriverLookup,
+  CampaignInvite,
+  FleetInvite,
+  CampaignDriverPayouts,
+  RepasseCampaign,
+  PaymentCampaign,
+  IssueKind,
+  PaymentIssueReason,
+  PaymentIssueRow,
+  Role,
+  AccountActivationInput,
+  AccountInvite,
+  AccountInviteInput,
+  AccountReview,
+  BrandPayment,
+  DriverPayment,
+  FleetDriverSignup,
+  ServicePackage,
+  VehicleCatalogInfo,
+  VehicleRequest,
+  CampaignFinanceRow,
+  ChangeRequest,
+  Client,
+  ClientInput,
+  CompanyDataInput,
+  SignupInput,
+  SignupType,
+  DriverProfile,
+  WhiteLabel,
+  AgencyOverview,
+  AgencyPayments,
+  InstallDefaults,
+  InventoryKmRow,
+  AdminOverview,
+  AuditEntry,
+  Campaign,
+  CampaignDashboard,
+  CampaignInput,
+  CampaignReport,
+  CampaignVehicle,
+  CaptureNonce,
+  CapturePackage,
+  ClockState,
+  FleetRepasse,
+  CurrentUser,
+  Incident,
+  IncidentType,
+  InstallerJob,
+  InventoryRow,
+  Invitation,
+  Job,
+  Notification,
+  Offer,
+  Organization,
+  PaymentBatch,
+  PayoutEligibility,
+  PayoutRequest,
+  Persona,
+  Photo,
+  PlatformDocument,
+  PricingQuote,
+  PricingQuoteInput,
+  PricingRules,
+  Receivable,
+  TrackingStatus,
+  User,
+  Vehicle,
+  VehicleInput,
+  VehiclePosition,
+  Withdrawal,
+  GpsPoint,
+  DocumentKind,
+} from './types'
+
+/** Dados do motorista de frota escritos pelo gestor. */
+export interface DriverInput {
+  /** A chave: se já houver conta com este NIF, a pessoa recebe um convite em vez de um cadastro novo. */
+  nif: string
+  name: string
+  email: string
+  phone: string
+  vehicleId: string | null
+  ownCar: boolean
+  /** A senha com que o motorista entra na app: a frota define-a no cadastro e pode trocá-la depois. */
+  password?: string
+}
+
+/** O que o motorista de frota com carro próprio vê: o IBAN que a frota valida e os repasses (o valor é por campanha). */
+export interface DriverAccount {
+  ownCar: boolean
+  iban: string | null
+  ibanProofName: string | null
+  ibanStatus: 'PENDING' | 'VALIDATED' | 'REJECTED' | null
+  ibanNote?: string
+  payments?: DriverPayment[] | null
+}
+
+const qs = (o: Record<string, string | undefined | null>) => {
+  const p = new URLSearchParams()
+  for (const [k, v] of Object.entries(o)) if (v) p.set(k, v)
+  const s = p.toString()
+  return s ? `?${s}` : ''
+}
+
+/** Chaves do TanStack Query: invalidar por prefixo depois de cada mutação. */
+export const qk = {
+  me: ['me'] as const,
+  notifications: ['notifications'] as const,
+  alerts: ['account-alerts'] as const,
+  clock: ['clock'] as const,
+  vehicles: ['vehicles'] as const,
+  drivers: ['drivers'] as const,
+  invitations: ['invitations'] as const,
+  catalog: ['vehicle-catalog'] as const,
+  vehicleRequests: ['vehicle-requests'] as const,
+  driverPayments: ['driver-payments'] as const,
+  fleetRepasses: ['fleet-repasses'] as const,
+  driverAccount: ['driver-account'] as const,
+  myFleetRepasses: ['my-fleet-repasses'] as const,
+  installers: ['installers'] as const,
+  documents: (ownerId?: string) => ['documents', ownerId ?? 'all'] as const,
+  inventory: ['inventory'] as const,
+  campaigns: ['campaigns'] as const,
+  campaign: (id: string) => ['campaigns', id] as const,
+  eligible: (id: string) => ['campaigns', id, 'eligible'] as const,
+  dashboard: (id: string) => ['campaigns', id, 'dashboard'] as const,
+  positions: (id: string) => ['campaigns', id, 'positions'] as const,
+  report: (id: string) => ['campaigns', id, 'report'] as const,
+  offers: ['offers'] as const,
+  cvs: ['campaign-vehicles'] as const,
+  installerJobs: ['installer-jobs'] as const,
+  incidents: ['incidents'] as const,
+  tracking: ['tracking'] as const,
+  payouts: ['payouts'] as const,
+  eligibility: ['payouts', 'eligibility'] as const,
+  payoutCampaigns: ['payouts', 'campaigns'] as const,
+  brandPayments: ['brand-payments'] as const,
+  myOrg: ['my-org'] as const,
+  finance: ['finance'] as const,
+  issues: ['payment-issues'] as const,
+  admin: ['admin'] as const,
+}
+
+export const endpoints = {
+  // identidade
+  personas: () => api.get<Persona[]>('/mock/personas'),
+  mockLogin: (userId: string) => api.post<CurrentUser>('/mock/login', { userId }),
+  passwordLogin: (email: string, password: string) => api.post<PasswordLoginResult>('/auth/login', { email, password }),
+  verifyLoginCode: (ticket: string, code: string) => api.post<CurrentUser>('/auth/login/code', { ticket, code }),
+  /** A API real responde 204 (sem corpo); só a demonstração devolve o link que seguiria por e-mail. */
+  requestPasswordReset: (email: string) => api.post<{ demoLink: string | null } | undefined>('/auth/password-reset', { email }),
+  confirmPasswordReset: (token: string, password: string) => api.post<{ email: string }>('/auth/password-reset/confirm', { token, password }),
+  logout: () => api.post('/auth/logout'),
+  me: () => api.get<CurrentUser>('/me'),
+  myOrg: () => api.get<Organization>('/me/organization'),
+  updateMyOrg: (body: { company?: CompanyDataInput; installDefaults?: InstallDefaults; whiteLabel?: WhiteLabel | null; payoutTracking?: boolean }) =>
+    api.put<Organization>('/me/organization', body),
+  driverAccount: () => api.get<DriverAccount>('/me/driver-account'),
+  /** Independente associado: o que cada frota lhe paga nas campanhas em que entrou por ela. */
+  myFleetRepasses: () => api.get<FleetRepasse[]>('/me/fleet-repasses'),
+  requestDriverIban: (iban: string, proofName: string) => api.post<DriverAccount>('/me/driver-iban', { iban, proofName }),
+  requestIban: (iban: string, proofName: string) => api.post<Organization>('/me/organization/iban', { iban, proofName }),
+  myChangeRequest: () => api.get<ChangeRequest | null>('/me/change-request'),
+  requestChange: (target: ChangeRequest['target'], note: string) => api.post<ChangeRequest>('/me/change-request', { target, note }),
+  myConversion: () => api.get<{ campaignTitle: string; until: string } | null>('/me/independent-conversion'),
+  becomeIndependent: (body: Omit<BecomeIndependentInput, 'vehicle'> & { vehicle: VehicleInput | null }) =>
+    api.post<{ scheduled: boolean; campaignTitle: string | null; until: string | null }>('/me/become-independent', body),
+  signup: (body: SignupInput) => api.post<CurrentUser>('/signup', body),
+  signupExample: (type: SignupType) => api.get<Omit<SignupInput, 'type' | 'directBrand' | 'password'>>(`/mock/signup-example${qs({ type })}`),
+  myProfile: () => api.get<DriverProfile>('/me/profile'),
+  updateMyProfile: (body: DriverProfile) => api.put<DriverProfile>('/me/profile', body),
+  invitation: (token: string) => api.get<{ fleetName: string; contact: string }>(`/invitations/${token}`),
+  acceptInvitation: (token: string, body: FleetDriverSignup) => api.post<CurrentUser>(`/invitations/${token}/accept`, body),
+  /** `invitedBy`: a empresa de publicidade que cadastrou o instalador (nas outras contas, null: foi a Via Media). */
+  accountInvite: (token: string) =>
+    api.get<Pick<AccountInvite, 'kind' | 'roles' | 'companyName' | 'name' | 'email' | 'phone'> & { invitedBy: string | null }>(`/account-invites/${token}`),
+  activateAccount: (token: string, body: AccountActivationInput) => api.post<CurrentUser>(`/account-invites/${token}/accept`, body),
+  notifications: () => api.get<Notification[]>('/notifications'),
+  readAllNotifications: () => api.post('/notifications/read-all'),
+  clock: () => api.get<ClockState>('/mock/clock'),
+  advanceClock: (hours: number) => api.post<ClockState>('/mock/clock/advance', { hours }),
+  clockBack: () => api.post<ClockState>('/mock/clock/back'),
+  /** Demo: o próximo passo de cada campanha, e avançar o relógio até ele. */
+  campaignNextSteps: () => api.get<{ campaignId: string; title: string; label: string; at: string | null }[]>('/mock/clock/next-steps'),
+  clockNext: (campaignId: string) => api.post<ClockState & { label: string }>('/mock/clock/next', { campaignId }),
+  resetDemo: () => api.post('/mock/reset'),
+
+  // frota
+  vehicles: () => api.get<Vehicle[]>('/vehicles'),
+  createVehicle: (body: VehicleInput) => api.post<Vehicle>('/vehicles', body),
+  assignDriver: (vehicleId: string, driverId: string | null, version: number) => api.put<Vehicle>(`/vehicles/${vehicleId}/driver`, { driverId, version }),
+  importVehicles: (csv: string) => api.post<{ jobId: string }>('/vehicles/import', { csv }),
+  job: (id: string) => api.get<Job>(`/jobs/${id}`),
+  drivers: () => api.get<(User & { vehicle: Vehicle | null })[]>('/drivers'),
+  importDrivers: (csv: string) => api.post<{ created: number; errors: string[] }>('/drivers/import', { csv }),
+  createDriver: (body: DriverInput) => api.post<(User & { vehicle: Vehicle | null }) | { invited: FleetInvite['kind']; name: string }>('/drivers', body),
+  lookupDriver: (nif: string) => api.get<DriverLookup | null>(`/drivers/lookup?nif=${nif}`),
+  fleetConnections: () =>
+    api.get<{ links: { userId: string; name: string; email: string; plate: string | null; since: string }[]; invites: FleetInvite[] }>('/fleet/connections'),
+  fleetCampaignInvites: (campaignId: string) => api.get<CampaignInvite[]>(`/fleet/campaign-invites?campaignId=${campaignId}`),
+  myInvites: () => api.get<{ fleet: FleetInvite[]; campaigns: CampaignInvite[] }>('/me/invites'),
+  answerFleetInvite: (id: string, accept: boolean) => api.post<FleetInvite>(`/me/fleet-invites/${id}/answer`, { accept }),
+  answerCampaignInvite: (id: string, accept: boolean) => api.post<CampaignInvite>(`/me/campaign-invites/${id}/answer`, { accept }),
+  updateDriver: (id: string, body: DriverInput) => api.put<User & { vehicle: Vehicle | null }>(`/drivers/${id}`, body),
+  decideDriverIban: (id: string, approve: boolean, note?: string) =>
+    api.post<User & { vehicle: Vehicle | null }>(`/drivers/${id}/iban-decision`, { approve, note }),
+  driverPayments: () => api.get<DriverPayment[]>('/fleet/driver-payments'),
+  markDriverPayment: (key: string, paid: boolean) => api.post<DriverPayment>(`/fleet/driver-payments/${encodeURIComponent(key)}`, { paid }),
+  /** Marca vários repasses como pagos de uma vez. */
+  markDriverPayments: (keys: string[]) => api.post<{ count: number }>('/fleet/driver-payments/batch', { keys }),
+  /** As campanhas em que a frota paga aos motoristas, com o valor e o que falta pagar. */
+  fleetRepasses: () => api.get<RepasseCampaign[]>('/fleet/repasses'),
+  campaignDriverPayouts: (campaignId: string) => api.get<CampaignDriverPayouts>(`/fleet/campaigns/${campaignId}/driver-payouts`),
+  /** Um valor por mês para todos os motoristas da campanha; os meses já pagos ficam com o valor que tinham. */
+  setCampaignDriverRate: (campaignId: string, amount: number) => api.put<{ rate: number }>(`/fleet/campaigns/${campaignId}/driver-payouts/rate`, { amount }),
+  vehicleCatalog: () => api.get<VehicleCatalogInfo>('/vehicle-catalog'),
+  vehicleRequests: () => api.get<VehicleRequest[]>('/vehicle-requests'),
+  requestVehicle: (body: { brand: string; model: string; note: string }) => api.post<VehicleRequest>('/vehicle-requests', body),
+  invitations: (fleetId: string) => api.get<Invitation[]>(`/fleets/${fleetId}/invitations`),
+  invite: (fleetId: string, contact: string) => api.post<Invitation>(`/fleets/${fleetId}/invitations`, { contact }),
+  documents: (ownerId?: string) => api.get<PlatformDocument[]>(`/documents${qs({ ownerId })}`),
+  documentUploadUrl: (body: { ownerType: PlatformDocument['ownerType']; ownerId: string; kind: DocumentKind; fileName: string; backFileName?: string }) =>
+    api.post<{ documentId: string; uploadUrl: string; expiresAt: string }>('/documents/upload-url', body),
+  inventory: (district?: string, category?: string) => api.get<InventoryRow[]>(`/inventory${qs({ district, category })}`),
+  inventoryKm: () => api.get<InventoryKmRow[]>('/inventory/km-average'),
+
+  // campanhas
+  quote: (input: PricingQuoteInput) => api.post<PricingQuote>('/pricing/quote', input),
+  campaigns: () => api.get<Campaign[]>('/campaigns'),
+  campaign: (id: string) => api.get<Campaign>(`/campaigns/${id}`),
+  createCampaign: (body: CampaignInput) => api.post<Campaign>('/campaigns', body),
+  updateCampaign: (id: string, body: CampaignInput & { version: number }) => api.put<Campaign>(`/campaigns/${id}`, body),
+  publishCampaign: (id: string) => api.post<Campaign>(`/campaigns/${id}/publish`),
+  cancelCampaign: (id: string) => api.post<Campaign>(`/campaigns/${id}/cancel`),
+  agencyOverview: () => api.get<AgencyOverview>('/agency/overview'),
+  agencyPayments: () => api.get<AgencyPayments>('/agency/payments'),
+  agencyReceipts: () => api.get<PayoutRequest[]>('/agency/receipts'),
+  decideAgencyPayment: (id: string, decision: 'OK' | 'PAY' | 'REJECT', note?: string) =>
+    api.post<PayoutRequest>(`/agency/payments/${id}/decision`, { decision, note }),
+  updateBrandPayment: (id: string, body: { amount: number; dueOn: string }) => api.put<Receivable>(`/agency/receivables/${id}`, body),
+  markBrandPaymentPaid: (id: string) => api.post<Receivable>(`/agency/receivables/${id}/mark-paid`),
+  /** A empresa de publicidade dá baixa da prestação que pagou à Via Media; a Via Media confirma depois. */
+  markPlatformPaymentPaid: (id: string) => api.post<Receivable>(`/agency/platform-payments/${id}/mark-paid`),
+  /** Dá baixa de vários pagamentos de uma vez: recibos conferidos e prestações à Via Media. */
+  markAgencyPaymentsPaid: (ids: string[], proofName?: string) => api.post<{ count: number }>('/agency/payments/batch-paid', { ids, proofName }),
+  /** Ficheiro SEPA (XML) com as transferências selecionadas, para importar no homebanking. Devolve o nome do ficheiro. */
+  agencyPaymentFile: (ids: string[]) => download(`/agency/payment-file?ids=${encodeURIComponent(ids.join(','))}`),
+  clients: () => api.get<Client[]>('/agency/clients'),
+  createClient: (body: ClientInput) => api.post<Client>('/agency/clients', body),
+  updateClient: (id: string, body: ClientInput) => api.put<Client>(`/agency/clients/${id}`, body),
+  brandPayments: () => api.get<BrandPayment[]>('/brand/payments'),
+  /** A marca marca que pagou, com o comprovativo da transferência: fica pago na hora e a agência é avisada. */
+  markBrandPaymentsPaid: (ids: string[], proofName: string) => api.post<{ count: number }>('/brand/payments/batch-paid', { ids, proofName }),
+  /** Quem recebeu reporta um problema com um pagamento já pago; quem pagou é avisado. */
+  reportPaymentIssue: (body: { kind: IssueKind; id: string; reason: PaymentIssueReason; note?: string }) => api.post<PaymentIssueRow>('/payment-issues', body),
+  /** Problemas: as conversas sobre pagamentos já pagos. */
+  paymentIssues: () => api.get<PaymentIssueRow[]>('/payment-issues'),
+  paymentIssue: (kind: string, id: string) => api.get<PaymentIssueRow>(`/payment-issues/${kind}/${id}`),
+  sendIssueMessage: (kind: string, id: string, text: string, attachmentName?: string) =>
+    api.post<PaymentIssueRow>(`/payment-issues/${kind}/${id}/messages`, { text, attachmentName }),
+  escalateIssue: (kind: string, id: string, note?: string) => api.post<PaymentIssueRow>(`/payment-issues/${kind}/${id}/escalate`, { note }),
+  /** Quem pagou marca o problema como resolvido; quem o reportou é avisado. */
+  resolvePaymentIssue: (kind: string, id: string, note?: string) => api.post<PaymentIssueRow>(`/payment-issues/${kind}/${id}/resolve`, { note }),
+  campaignPhotos: (id: string, plate: string) => api.get<Photo[]>(`/campaigns/${id}/photos${qs({ plate })}`),
+  installers: () => api.get<{ linked: (Organization & { users: string[] })[]; invites: AccountInvite[] }>('/agency/installers'),
+  lookupInstaller: (nif: string) => api.get<{ id: string; name: string; linked: boolean } | null>(`/agency/installers/lookup${qs({ nif })}`),
+  addInstaller: (body: { nif: string; companyName: string; name: string; email: string; phone: string }) =>
+    api.post<{ linked: string | null; invite: AccountInvite | null }>('/agency/installers', body),
+  dashboard: (id: string) => api.get<CampaignDashboard>(`/campaigns/${id}/dashboard`),
+  positions: (id: string) => api.get<VehiclePosition[]>(`/campaigns/${id}/positions`),
+  report: (id: string) => api.get<CampaignReport>(`/campaigns/${id}/report`),
+  /** Para a frota, também os carros dos independentes associados (`linked`): esses recebem um convite. */
+  eligibleVehicles: (id: string) =>
+    api.get<{ vehicle: Vehicle; reason: string | null; linked?: { userId: string; userName: string } | null }[]>(`/campaigns/${id}/eligible-vehicles`),
+  offers: (campaignId?: string) => api.get<Offer[]>(`/offers${qs({ campaignId })}`),
+  pledge: (campaignId: string, vehiclesOffered: number) => api.post<Offer>(`/campaigns/${campaignId}/offers`, { vehiclesOffered }),
+  acceptTerms: (offerId: string) => api.post<Offer>(`/offers/${offerId}/accept`),
+  /** Escolha, termos e reserva num só pedido (frota com as matrículas; o independente com o próprio carro). */
+  participate: (campaignId: string, vehicleIds: string[]) =>
+    api.post<{ offer: Offer; campaignVehicles: CampaignVehicle[]; invited: number }>(
+      `/campaigns/${campaignId}/participate`,
+      { vehicleIds },
+      { idempotencyKey: newIdempotencyKey() },
+    ),
+  assignVehicles: (offerId: string, vehicleIds: string[]) =>
+    api.put<{ offer: Offer; campaignVehicles: CampaignVehicle[] }>(`/offers/${offerId}/vehicles`, { vehicleIds }, { idempotencyKey: newIdempotencyKey() }),
+  campaignVehicles: (campaignId?: string) => api.get<CampaignVehicle[]>(`/campaign-vehicles${qs({ campaignId })}`),
+  confirm: (cvId: string, stage: 'T48' | 'T24', answer: 'ACCEPT' | 'DECLINE') =>
+    api.post<CampaignVehicle>(`/campaign-vehicles/${cvId}/confirm`, { stage, answer }, { idempotencyKey: `${cvId}-${stage}-${answer}` }),
+  withdraw: (cvId: string, body: { reason: string; attachmentName?: string | null; declaration?: string | null }) =>
+    api.post<Withdrawal>(`/campaign-vehicles/${cvId}/withdraw`, body),
+
+  // instalação e fotos
+  nonce: () => api.post<CaptureNonce>('/captures/nonce'),
+  installerJobs: () => api.get<InstallerJob[]>('/installer/jobs'),
+  beforePhotos: (cvId: string, photos: CapturePackage[]) => api.post<CampaignVehicle>(`/installations/${cvId}/before`, { photos }),
+  addDamage: (cvId: string, photos: CapturePackage[], note: string) => api.post<CampaignVehicle>(`/installations/${cvId}/damage`, { photos, note }),
+  rejectDamage: (cvId: string) => api.post<CampaignVehicle>(`/installations/${cvId}/reject-damage`),
+  noShow: (cvId: string) => api.post<CampaignVehicle>(`/installations/${cvId}/no-show`),
+  completeInstall: (cvId: string, photos: CapturePackage[], checklist: Record<string, boolean>) =>
+    api.post<CampaignVehicle>(`/installations/${cvId}/complete`, { photos, checklist }),
+  completeRemoval: (cvId: string, before: CapturePackage[], after: CapturePackage[]) =>
+    api.post<CampaignVehicle>(`/removals/${cvId}/complete`, { before, after }),
+  photos: (cvId: string) => api.get<Photo[]>(`/photos${qs({ campaignVehicleId: cvId })}`),
+  incidents: () => api.get<Incident[]>('/incidents'),
+  reportIncident: (body: { campaignVehicleId: string; type: IncidentType; description: string }) => api.post<Incident>('/incidents', body),
+
+  // GPS
+  tracking: () => api.get<TrackingStatus>('/tracking/me'),
+  trackingConsent: (consent: boolean) => api.post<TrackingStatus>('/tracking/consent', { consent }),
+  trackingBatch: (points: GpsPoint[]) => api.post<{ accepted: number; rejected: Record<string, number>; km: number }>('/tracking/batch', { points }),
+
+  // pagamentos (beneficiário)
+  payouts: () => api.get<PayoutRequest[]>('/payout-requests'),
+  paymentProofs: () => api.get<PaymentProof[]>('/admin/payment-proofs'),
+  attachBatchProof: (id: string, proofName: string) => api.post<PaymentBatch>(`/finance/batches/${id}/proof`, { proofName }),
+  trackSignup: (body: { id?: string; type: 'FLEET' | 'INDEPENDENT' | 'AGENCY'; step: 'STARTED' | 'ERROR' | 'DONE'; errorGroup?: string; orgId?: string }) =>
+    api.post<{ id: string }>('/signup/track', body),
+  allReceipts: () => api.get<PayoutRequest[]>('/admin/receipts'),
+  payoutEligibility: () => api.get<PayoutEligibility[]>('/payout-requests/eligibility'),
+  /** Frota ou independente: as campanhas em que recebe, e se já recebeu tudo em cada uma. */
+  payoutCampaigns: () => api.get<PaymentCampaign[]>('/payout-requests/campaigns'),
+  requestPayout: (campaignId: string, fileName: string) =>
+    api.post<PayoutRequest>('/payout-requests', { campaignId, fileName }, { idempotencyKey: newIdempotencyKey() }),
+
+  // financeiro (menu da administração)
+  validatePayout: (id: string, decision: 'APPROVE' | 'REJECT', note?: string) => api.post<PayoutRequest>(`/payout-requests/${id}/validate`, { decision, note }),
+  /** As prestações que as empresas de publicidade pagam à Via Media. */
+  platformReceivables: () => api.get<Receivable[]>('/finance/receivables'),
+  /** As campanhas pagas pela Via Media, com o estado geral (concluída ou não) de cada lado. */
+  paymentCampaigns: () => api.get<PaymentCampaign[]>('/finance/payment-campaigns'),
+  markReceivablePaid: (id: string, proofName: string) =>
+    api.post<Receivable>(`/finance/receivables/${id}/mark-paid`, { proofName }, { idempotencyKey: `rcv-${id}` }),
+  organizations: () => api.get<Organization[]>('/finance/organizations'),
+  batches: () => api.get<PaymentBatch[]>('/finance/batches'),
+  createBatch: (payoutIds: string[]) => api.post<PaymentBatch>('/finance/batches', { payoutIds }, { idempotencyKey: newIdempotencyKey() }),
+  /** Dar baixa num pagamento sozinho, feito à parte no banco (fora do XML). */
+  markPayoutsPaid: (ids: string[]) => api.post<PayoutRequest[]>('/finance/payouts/mark-paid', { ids }, { idempotencyKey: `payouts-paid-${ids.join('-')}` }),
+  markBatchPaid: (id: string) => api.post<PaymentBatch>(`/finance/batches/${id}/mark-paid`, {}, { idempotencyKey: `batch-paid-${id}` }),
+
+  // administração
+  overview: () => api.get<AdminOverview>('/admin/overview'),
+  accountReviews: () => api.get<AccountReview[]>('/admin/accounts'),
+  decideAccount: (id: string, approve: boolean, note?: string) => api.post<Organization>(`/admin/accounts/${id}/decision`, { approve, note }),
+  ibanRequests: () => api.get<Organization[]>('/admin/iban-requests'),
+  decideIban: (id: string, approve: boolean, note?: string) => api.post<Organization>(`/admin/iban-requests/${id}/decision`, { approve, note }),
+  changeRequests: () => api.get<ChangeRequest[]>('/admin/change-requests'),
+  resolveChangeRequest: (id: string, note: string) => api.post<ChangeRequest>(`/admin/change-requests/${id}/resolve`, { note }),
+  campaignFinance: () => api.get<CampaignFinanceRow[]>('/admin/campaign-finance'),
+  /** Sem estado: a fila de revisão. Com estado (separados por vírgula): por exemplo, também os aprovados. */
+  reviewDocuments: (status?: string) => api.get<PlatformDocument[]>(`/admin/documents${qs({ status })}`),
+  decideDocument: (id: string, approve: boolean, note?: string) => api.post<PlatformDocument>(`/admin/documents/${id}/decision`, { approve, note }),
+  users: () => api.get<(User & { orgName: string; reputation: number | null; warning?: string | null; effectivePerms?: Perms })[]>('/admin/users'),
+  teamRoles: () => api.get<(TeamRoleDef & { people: number })[]>('/admin/team-roles'),
+  createTeamRole: (r: { name: string; description: string; perms: Perms }) => api.post<TeamRoleDef>('/admin/team-roles', r),
+  updateTeamRole: (id: string, r: { name: string; description: string; perms: Perms }) => api.put<TeamRoleDef>(`/admin/team-roles/${id}`, r),
+  deleteTeamRole: (id: string) => api.del<{ ok: true }>(`/admin/team-roles/${id}`),
+  setTeamAccess: (userId: string, teamRoleId: string, perms: Perms | null) => api.put<User>(`/admin/users/${userId}/team-access`, { teamRoleId, perms }),
+  setUserStatus: (id: string, status: User['status'], reason?: string) => api.post<User>(`/admin/users/${id}/status`, { status, reason }),
+  /** Nome, e-mail e telefone; na equipa da Via Media, também os acessos. */
+  updateUser: (id: string, body: { name: string; email: string; phone: string; roles?: Role[] }) => api.put<User>(`/admin/users/${id}`, body),
+  accountInvites: () => api.get<AccountInvite[]>('/admin/account-invites'),
+  createAccountInvite: (body: AccountInviteInput) => api.post<AccountInvite>('/admin/account-invites', body),
+  cancelAccountInvite: (id: string) => api.post<AccountInvite>(`/admin/account-invites/${id}/cancel`),
+  decideVehicleRequest: (id: string, add: boolean, categories: string[], note?: string) =>
+    api.post<VehicleRequest>(`/admin/vehicle-requests/${id}/decision`, { add, categories, note }),
+  markCatalogUpdated: () => api.post<VehicleCatalogInfo>('/admin/vehicle-catalog/updated'),
+  /** Inclui ou corrige um modelo à mão: o ano a partir do qual faz cada categoria. */
+  saveCatalogModel: (m: CatalogExtra) => api.post<VehicleCatalogInfo>('/admin/vehicle-catalog/models', m),
+  /** Aplica as mudanças escolhidas do CSV da Uber e marca a lista como atualizada hoje. */
+  importCatalog: (rows: CatalogExtra[]) => api.post<VehicleCatalogInfo>('/admin/vehicle-catalog/import', { rows }),
+  /** Ficha da conta: nome, e-mail, morada e código postal. */
+  updateOrganization: (id: string, body: { name: string; email: string; address: string; postalCode: string }) =>
+    api.put<Organization>(`/admin/organizations/${id}`, body),
+  setAgencyPackage: (id: string, servicePackage: ServicePackage) => api.put<Organization>(`/admin/organizations/${id}/package`, { servicePackage }),
+  setAgencyPaymentFile: (id: string, enabled: boolean) => api.put<Organization>(`/admin/organizations/${id}/payment-file`, { enabled }),
+  withdrawals: () => api.get<Withdrawal[]>('/admin/withdrawals'),
+  alertTemplates: () => api.get<Record<'WARNING' | 'BLOCK', string> | null>('/admin/alert-templates'),
+  saveAlertTemplates: (t: Record<'WARNING' | 'BLOCK', string>) => api.put<Record<'WARNING' | 'BLOCK', string>>('/admin/alert-templates', t),
+  accountAlerts: () => api.get<AccountAlert[]>('/admin/account-alerts'),
+  sendAccountAlert: (body: AccountAlertInput) => api.post<AccountAlert>('/admin/account-alerts', body),
+  closeAccountAlert: (id: string, note?: string) => api.post<AccountAlert>(`/admin/account-alerts/${id}/close`, { note }),
+  decideAppeal: (id: string, accept: boolean, answer: string) => api.post<AccountAlert>(`/admin/account-alerts/${id}/appeal`, { accept, answer }),
+  myAccountAlerts: () => api.get<AccountAlert[]>('/me/account-alerts'),
+  markAlertSeen: (id: string) => api.post<AccountAlert>(`/me/account-alerts/${id}/seen`),
+  appealAlert: (id: string, text: string) => api.post<AccountAlert>(`/me/account-alerts/${id}/appeal`, { text }),
+  blockedAccount: () => api.get<BlockedAccountInfo>('/me/blocked-account'),
+  decideWithdrawal: (id: string, decision: 'ACCEPTED' | 'WARNED' | 'BLOCKED', note?: string) =>
+    api.post<Withdrawal>(`/admin/withdrawals/${id}/decision`, { decision, note }),
+  resolveIncident: (id: string, resolution: string, resume: boolean) => api.post<Incident>(`/incidents/${id}/resolve`, { resolution, resume }),
+  allCampaignVehicles: () => api.get<CampaignVehicle[]>('/admin/campaign-vehicles'),
+  adminVehicles: () => api.get<AdminVehicleRow[]>('/admin/vehicles'),
+  pricingRules: () => api.get<PricingRules>('/admin/pricing-rules'),
+  plans: () => api.get<ServicePlan[]>('/plans'),
+  adminPlans: () => api.get<ServicePlan[]>('/admin/plans'),
+  createPlan: (body: ServicePlanInput) => api.post<ServicePlan>('/admin/plans', body),
+  updatePlan: (id: string, body: ServicePlanInput) => api.put<ServicePlan>(`/admin/plans/${id}`, body),
+  archivePlan: (id: string, archived: boolean) => api.post<ServicePlan>(`/admin/plans/${id}/archive`, { archived }),
+  planCharges: () => api.get<PlanCharge[]>('/admin/plan-charges'),
+  markPlanChargePaid: (id: string) => api.post<PlanCharge>(`/admin/plan-charges/${id}/paid`),
+  setAgencyPlan: (id: string, planId: string) => api.put<Organization>(`/admin/organizations/${id}/plan`, { planId }),
+  myPlan: () => api.get<MyPlan>('/me/plan'),
+  changeMyPlan: (planId: string) => api.put<MyPlan>('/me/plan', { planId }),
+  savePricingRules: (rules: PricingRules) => api.put<PricingRules>('/admin/pricing-rules', rules),
+  audit: () => api.get<AuditEntry[]>('/admin/audit'),
+  verifyAudit: () => api.get<{ ok: boolean; brokenAt: number | null; checked: number }>('/admin/audit/verify'),
+}

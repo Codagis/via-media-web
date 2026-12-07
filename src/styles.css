@@ -1,0 +1,111 @@
+@import 'tailwindcss';
+
+/*
+ * A app do motorista e do instalador é uma coluna de telemóvel (480px), mesmo num ecrã grande. Lá dentro, os
+ * sm:/md:/lg: não contam: o layout fica sempre o do telemóvel, em vez de partir os campos em colunas apertadas.
+ */
+@custom-variant sm {
+  @media (width >= 40rem) {
+    &:where(:not(.phone-frame *)) {
+      @slot;
+    }
+  }
+}
+@custom-variant md {
+  @media (width >= 48rem) {
+    &:where(:not(.phone-frame *)) {
+      @slot;
+    }
+  }
+}
+@custom-variant lg {
+  @media (width >= 64rem) {
+    &:where(:not(.phone-frame *)) {
+      @slot;
+    }
+  }
+}
+
+/* Tokens do Guia da Marca Via Media v1.0 */
+@theme {
+  --font-sans: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  --color-navy: #04142d;
+  --color-navy-700: #0b2244;
+  --color-navy-600: #13305c;
+  --color-royal: #014ae9;
+  --color-electric: #0876f3;
+  --color-electric-50: #eaf3fe;
+  --color-electric-100: #d3e6fd;
+  --color-azure: #139dfc;
+  --color-turquoise: #57d5fd;
+  --color-turquoise-50: #e9f9ff;
+  --color-graphite: #2f3950;
+  --color-muted: #64708a;
+  --color-surface: #f4f6fb;
+  --color-line: #e3e8f1;
+
+  --color-ok: #0f7a55;
+  --color-ok-50: #e7f6ef;
+  --color-warn: #a35a00;
+  --color-warn-50: #fff4e0;
+  --color-bad: #c0261d;
+  --color-bad-50: #fdecea;
+
+  --radius-card: 14px;
+  --shadow-card: 0 1px 2px rgb(4 20 45 / 0.04), 0 1px 1px rgb(4 20 45 / 0.03);
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    background: var(--color-surface);
+    color: var(--color-navy);
+    font-family: var(--font-sans);
+    font-feature-settings: 'cv11', 'ss01';
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-electric);
+    outline-offset: 2px;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Gradiente de assinatura: só em pequenos acentos (nunca como fundo de blocos de texto). */
+.brand-gradient {
+  background: linear-gradient(135deg, #0876f3 0%, #57d5fd 52%, #014ae9 100%);
+}
+.brand-ribbon {
+  height: 3px;
+  background: linear-gradient(90deg, #0876f3 0%, #57d5fd 52%, #014ae9 100%);
+}
+
+.maplibregl-map {
+  font-family: var(--font-sans);
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+  body {
+    background: #fff;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-page {
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+  }
+  .avoid-break {
+    break-inside: avoid;
+  }
+}
