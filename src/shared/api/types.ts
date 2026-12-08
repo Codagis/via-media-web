@@ -1528,15 +1528,14 @@ export interface UploadSlot {
   expiresAt: string
 }
 
-/** Ficheiro na API (GET /files/{id}). Pendente até a API confirmar o conteúdo, na primeira utilização. */
+/** Ficheiro na API (GET /files/{id}). A API confirma o conteúdo antes de responder: um ficheiro ainda não enviado dá 409. */
 export interface UploadedFile {
   id: string
-  status: 'PENDING' | 'READY'
+  status: 'READY'
   originalName: string
   contentType: string
   sizeBytes: number
-  /** Só depois de confirmado. */
-  sha256: string | null
+  sha256: string
   visibility: FileVisibility
   /** Só nos ficheiros públicos; os privados leem-se por `fileDownloadUrl`. */
   publicUrl: string | null

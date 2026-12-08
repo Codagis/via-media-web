@@ -45,7 +45,7 @@ describe('uploadFile', () => {
     const file = new File(['abc'], 'IMG.HEIC', { type: '' })
     const uploaded = await uploadFile(file)
     expect(uploaded.id).toBe('file-1')
-    expect(JSON.parse(calls[0].init.body as string)).toEqual({ fileName: 'IMG.HEIC', contentType: 'image/heic', sizeBytes: 3, visibility: 'PRIVATE' })
+    expect(JSON.parse(calls[0].init.body as string)).toEqual({ fileName: 'IMG.HEIC', contentType: 'image/heic', sizeBytes: 3 })
     expect(calls[1]).toMatchObject({ url: 'https://storage.test/put', init: { method: 'PUT', headers: { 'content-type': 'image/heic' } } })
     expect(calls).toHaveLength(2)
   })
