@@ -128,7 +128,7 @@ function wrap(fn: Fn, opts: Opts = {}): HttpResponseResolver {
           status: e.status,
           detail: e.detail,
           code: e.code,
-          errors: e.errors,
+          fields: e.errors,
         })
       if (e instanceof DomainError)
         return problemResponse({

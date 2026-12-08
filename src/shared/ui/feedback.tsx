@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { create } from 'zustand'
 import { CircleAlert, CircleCheck, Info, TriangleAlert, X } from 'lucide-react'
-import { ApiError } from '@/shared/api/client'
+import { errorMessage } from '@/shared/api/errors'
 import type { Photo } from '@/shared/api/types'
 import { ANGLE_LABEL } from '@/shared/native/proof'
 import { dateTime } from '@/shared/lib/format'
@@ -30,9 +30,10 @@ export const toast = {
   success: (title: string, body?: string) => useToasts.getState().push({ tone: 'success', title, body }),
   error: (title: string, body?: string) => useToasts.getState().push({ tone: 'error', title, body }),
   info: (title: string, body?: string) => useToasts.getState().push({ tone: 'info', title, body }),
+  /** Mostra um erro da API com o título e o texto em português do mapa de códigos (shared/api/errors). */
   fromError: (e: unknown) => {
-    if (e instanceof ApiError) useToasts.getState().push({ tone: 'error', title: e.problem.title, body: e.problem.detail })
-    else useToasts.getState().push({ tone: 'error', title: 'Erro', body: e instanceof Error ? e.message : 'Ocorreu um erro inesperado.' })
+    const { title, detail } = errorMessage(e)
+    useToasts.getState().push({ tone: 'error', title, body: detail })
   },
 }
 

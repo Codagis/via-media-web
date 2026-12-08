@@ -1499,10 +1499,15 @@ export interface ProblemDetail {
   status: number
   detail?: string
   code?: string
-  errors?: Record<string, string>
+  /** Só nos erros 400: a mensagem de cada campo ou parâmetro inválido. */
+  fields?: Record<string, string>
 }
 
+/** Página de uma lista paginada, como a API a devolve (PageResponse). */
 export interface Page<T> {
-  items: T[]
-  total: number
+  content: T[]
+  page: number
+  size: number
+  totalElements: number
+  totalPages: number
 }

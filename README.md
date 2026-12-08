@@ -81,6 +81,20 @@ Em modo `http` o login é feito no Keycloak (OIDC, Authorization Code com PKCE S
 - "Terminar sessão" termina também a sessão no Keycloak.
 - O app (Capacitor) usa o cliente `via-media-app`.
 
+## Cliente da API
+
+Todos os pedidos passam por `src/shared/api/client.ts` (`api.get/post/put/del`), que junta o token, trata a
+sessão e transforma as respostas de erro em `ApiError`.
+
+- **Idempotência:** nas operações de dinheiro e de reserva, marque o pedido com `{ idempotent: true }`. O cliente
+  gera a `Idempotency-Key`, e a mesma chave segue se o pedido for repetido. Quando a operação tem uma
+  identidade natural, use `{ idempotencyKey: 'rcv-<id>' }`.
+- **Paginação:** `api.page<T>(caminho, { page, size, ...filtros })` envia `page` (desde 0) e `size` (1 a 100, 20 por
+  omissão) e devolve `Page<T>` no formato da API (`content`, `page`, `size`, `totalElements`, `totalPages`).
+- **Erros:** `src/shared/api/errors.ts` tem o mapa dos `code` da API para mensagens em PT-PT, usado pelo
+  `toast.fromError` e pelo `ErrorBox`. Nos erros 400, `error.fieldErrors` traz a mensagem de cada campo (vem em
+  `fields`), para mostrar com `<Field error={errors.email}>`.
+
 ## Estrutura
 
 ```

@@ -11,6 +11,7 @@ import { createPortal } from 'react-dom'
 import { Link } from 'react-router'
 import { ChevronLeft, CircleAlert, Inbox, LoaderCircle, X } from 'lucide-react'
 import { ApiError } from '@/shared/api/client'
+import { errorMessage } from '@/shared/api/errors'
 import type { Tone } from '@/shared/lib/format'
 import { capitalizeFirst } from '@/shared/lib/fields'
 import { rememberUpload } from '@/shared/lib/fileStore'
@@ -339,7 +340,7 @@ export function Loading({ label = 'A carregar…' }: { label?: string }) {
 }
 
 export function ErrorBox({ error }: { error: unknown }) {
-  const msg = error instanceof ApiError ? (error.problem.detail ?? error.problem.title) : 'Ocorreu um erro inesperado.'
+  const msg = error instanceof ApiError ? errorMessage(error).detail : 'Ocorreu um erro inesperado.'
   return (
     <div className="flex items-start gap-2 rounded-[10px] border border-bad/20 bg-bad-50 px-4 py-3 text-sm text-bad">
       <CircleAlert className="mt-0.5 size-4 shrink-0" />

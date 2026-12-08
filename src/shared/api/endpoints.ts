@@ -1,4 +1,4 @@
-import { API_MODE, api, download, newIdempotencyKey } from './client'
+import { API_MODE, api, download } from './client'
 import type {
   MyPlan,
   PlanCharge,
@@ -327,10 +327,10 @@ export const endpoints = {
     api.post<{ offer: Offer; campaignVehicles: CampaignVehicle[]; invited: number }>(
       `/campaigns/${campaignId}/participate`,
       { vehicleIds },
-      { idempotencyKey: newIdempotencyKey() },
+      { idempotent: true },
     ),
   assignVehicles: (offerId: string, vehicleIds: string[]) =>
-    api.put<{ offer: Offer; campaignVehicles: CampaignVehicle[] }>(`/offers/${offerId}/vehicles`, { vehicleIds }, { idempotencyKey: newIdempotencyKey() }),
+    api.put<{ offer: Offer; campaignVehicles: CampaignVehicle[] }>(`/offers/${offerId}/vehicles`, { vehicleIds }, { idempotent: true }),
   campaignVehicles: (campaignId?: string) => api.get<CampaignVehicle[]>(`/campaign-vehicles${qs({ campaignId })}`),
   confirm: (cvId: string, stage: 'T48' | 'T24', answer: 'ACCEPT' | 'DECLINE') =>
     api.post<CampaignVehicle>(`/campaign-vehicles/${cvId}/confirm`, { stage, answer }, { idempotencyKey: `${cvId}-${stage}-${answer}` }),
@@ -367,8 +367,7 @@ export const endpoints = {
   payoutEligibility: () => api.get<PayoutEligibility[]>('/payout-requests/eligibility'),
   /** Frota ou independente: as campanhas em que recebe, e se já recebeu tudo em cada uma. */
   payoutCampaigns: () => api.get<PaymentCampaign[]>('/payout-requests/campaigns'),
-  requestPayout: (campaignId: string, fileName: string) =>
-    api.post<PayoutRequest>('/payout-requests', { campaignId, fileName }, { idempotencyKey: newIdempotencyKey() }),
+  requestPayout: (campaignId: string, fileName: string) => api.post<PayoutRequest>('/payout-requests', { campaignId, fileName }, { idempotent: true }),
 
   // financeiro (menu da administração)
   validatePayout: (id: string, decision: 'APPROVE' | 'REJECT', note?: string) => api.post<PayoutRequest>(`/payout-requests/${id}/validate`, { decision, note }),
@@ -380,7 +379,7 @@ export const endpoints = {
     api.post<Receivable>(`/finance/receivables/${id}/mark-paid`, { proofName }, { idempotencyKey: `rcv-${id}` }),
   organizations: () => api.get<Organization[]>('/finance/organizations'),
   batches: () => api.get<PaymentBatch[]>('/finance/batches'),
-  createBatch: (payoutIds: string[]) => api.post<PaymentBatch>('/finance/batches', { payoutIds }, { idempotencyKey: newIdempotencyKey() }),
+  createBatch: (payoutIds: string[]) => api.post<PaymentBatch>('/finance/batches', { payoutIds }, { idempotent: true }),
   /** Dar baixa num pagamento sozinho, feito à parte no banco (fora do XML). */
   markPayoutsPaid: (ids: string[]) => api.post<PayoutRequest[]>('/finance/payouts/mark-paid', { ids }, { idempotencyKey: `payouts-paid-${ids.join('-')}` }),
   markBatchPaid: (id: string) => api.post<PaymentBatch>(`/finance/batches/${id}/mark-paid`, {}, { idempotencyKey: `batch-paid-${id}` }),

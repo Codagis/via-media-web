@@ -13,7 +13,7 @@ async function boot() {
       import('@/mocks/browser'),
       import('@/shared/api/endpoints'),
       import('@/shared/lib/clock'),
-    ])
+    ])                                                                                
     await startMockApi()
     const { now } = await endpoints.clock()
     useClock.getState().setServerNow(now)
