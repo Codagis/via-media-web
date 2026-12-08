@@ -7,7 +7,7 @@ import type { Route } from './+types/root'
 import { ApiError } from '@/shared/api/client'
 import { SessionWatcher } from '@/shared/auth/session'
 import { SITE } from '@/shared/seo/site'
-import { Toaster } from '@/shared/ui/feedback'
+import { ConfirmHost, Toaster } from '@/shared/ui/feedback'
 import { Loading, Logo } from '@/shared/ui/kit'
 
 const queryClient = new QueryClient({
@@ -71,6 +71,7 @@ export default function App() {
       <SessionWatcher />
       <Outlet />
       <Toaster />
+      <ConfirmHost />
     </QueryClientProvider>
   )
 }

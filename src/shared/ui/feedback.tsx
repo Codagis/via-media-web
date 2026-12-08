@@ -6,7 +6,7 @@ import { errorMessage } from '@/shared/api/errors'
 import type { Photo } from '@/shared/api/types'
 import { ANGLE_LABEL } from '@/shared/native/proof'
 import { dateTime } from '@/shared/lib/format'
-import { cn, Modal } from './kit'
+import { Button, cn, Modal } from './kit'
 
 type ToastTone = 'success' | 'error' | 'info'
 interface Toast {
@@ -35,6 +35,61 @@ export const toast = {
     const { title, detail } = errorMessage(e)
     useToasts.getState().push({ tone: 'error', title, body: detail })
   },
+}
+
+interface ConfirmRequest {
+  title: string
+  body?: string
+  /** Texto do botão que confirma (ex.: "Bloquear"). */
+  confirmLabel?: string
+  /** Ações que não se desfazem (bloquear, apagar, cancelar) ficam a vermelho. */
+  danger?: boolean
+}
+
+const useConfirmStore = create<{
+  open: (ConfirmRequest & { resolve: (ok: boolean) => void }) | null
+  set: (o: ConfirmRequest & { resolve: (ok: boolean) => void }) => void
+  close: (ok: boolean) => void
+}>((set, get) => ({
+  open: null,
+  set: (o) => {
+    get().open?.resolve(false)
+    set({ open: o })
+  },
+  close: (ok) => {
+    get().open?.resolve(ok)
+    set({ open: null })
+  },
+}))
+
+/**
+ * Pede confirmação antes de uma ação, numa janela da Via Media (em vez do confirm() do browser).
+ * Ex.: `if (await confirmAction({ title: 'Bloquear o acesso?', danger: true })) block.mutate()`.
+ */
+export const confirmAction = (request: ConfirmRequest) => new Promise<boolean>((resolve) => useConfirmStore.getState().set({ ...request, resolve }))
+
+/** A janela de confirmação: montada uma vez na raiz, ao lado do Toaster. */
+export function ConfirmHost() {
+  const { open, close } = useConfirmStore()
+  return (
+    <Modal
+      open={!!open}
+      onClose={() => close(false)}
+      title={open?.title ?? ''}
+      footer={
+        <>
+          <Button variant="secondary" onClick={() => close(false)}>
+            Voltar
+          </Button>
+          <Button variant={open?.danger ? 'danger' : 'primary'} onClick={() => close(true)}>
+            {open?.confirmLabel ?? 'Confirmar'}
+          </Button>
+        </>
+      }
+    >
+      {open?.body && <p className="text-sm text-graphite">{open.body}</p>}
+    </Modal>
+  )
 }
 
 export function Toaster() {

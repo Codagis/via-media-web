@@ -1,6 +1,7 @@
+import { DEFAULT_PAGE_SIZE } from '@/shared/api/client'
 import { ComboBox } from '@/shared/ui/inputs'
 import { Button, Card, cn, Empty, Input } from '@/shared/ui/kit'
-import { CalendarDays, ChevronDown, Info, Search, SearchX, X } from 'lucide-react'
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Info, Search, SearchX, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 
@@ -71,6 +72,52 @@ export function HowItWorks({ children }: { children: ReactNode }) {
       </summary>
       <div className="mt-2 space-y-1.5">{children}</div>
     </details>
+  )
+}
+
+/**
+ * Página atual de uma lista. Volta à primeira quando `resetKey` muda (outro filtro, outra pesquisa),
+ * para não ficar numa página que já não existe.
+ */
+export function usePage(resetKey = '') {
+  const [state, setState] = useState({ key: resetKey, page: 0 })
+  const page = state.key === resetKey ? state.page : 0
+  return [page, (next: number) => setState({ key: resetKey, page: next })] as const
+}
+
+/** Corta uma lista já carregada na página pedida (a última, se a pedida já não existir). */
+export function paginate<T>(items: T[], page: number, size = DEFAULT_PAGE_SIZE) {
+  const pages = Math.max(1, Math.ceil(items.length / size))
+  const current = Math.min(Math.max(0, page), pages - 1)
+  return { items: items.slice(current * size, current * size + size), page: current, size, total: items.length }
+}
+
+/**
+ * Navegação entre páginas por baixo de uma tabela. Serve para listas cortadas com `paginate` e para as páginas
+ * da API (`page`, `size`, `totalElements`). Não aparece quando tudo cabe numa página.
+ */
+export function Pagination({ page, size, total, onChange }: { page: number; size: number; total: number; onChange: (page: number) => void }) {
+  const pages = Math.ceil(total / size)
+  if (pages <= 1) return null
+  const from = page * size + 1
+  const to = Math.min(total, (page + 1) * size)
+  return (
+    <nav aria-label="Paginação" className="flex items-center justify-between gap-3 border-t border-line px-4 py-2.5 text-[13px] text-muted">
+      <span>
+        {from}–{to} de {total}
+      </span>
+      <div className="flex items-center gap-1">
+        <Button size="sm" variant="ghost" icon={<ChevronLeft className="size-4" />} disabled={page === 0} onClick={() => onChange(page - 1)}>
+          Anterior
+        </Button>
+        <span className="px-1">
+          Página {page + 1} de {pages}
+        </span>
+        <Button size="sm" variant="ghost" disabled={page >= pages - 1} onClick={() => onChange(page + 1)}>
+          Seguinte <ChevronRight className="size-4" />
+        </Button>
+      </div>
+    </nav>
   )
 }
 

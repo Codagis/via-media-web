@@ -1,10 +1,9 @@
 import { FilterSelect, ListToolbar, NoResults, SearchBox } from '@/components/common/listTools'
 import { ApiError } from '@/shared/api/client'
 import type { AccountApproval, ClientInput } from '@/shared/api/types'
-import { DISTRICTS, MUNICIPALITIES } from '@/shared/lib/format'
 import { logoFromFile } from '@/shared/lib/image'
 import { toast } from '@/shared/ui/feedback'
-import { ComboBox, IbanField, NifField, PhoneField, PostalCodeField } from '@/shared/ui/inputs'
+import { DistrictMunicipalityFields, IbanField, NifField, PhoneField, PostalCodeField } from '@/shared/ui/inputs'
 import { Badge, BrandLogo, Button, Card, Empty, Field, Input, Loading, Modal, PageHeader, Table, Td, Th } from '@/shared/ui/kit'
 import { Pencil, Plus, Store } from 'lucide-react'
 import { APPROVAL, useClientModal, useClientsPage } from './container'
@@ -124,23 +123,12 @@ function ClientModal({ id, initial, onClose }: { id: string | null; initial: Cli
           <Input {...bind('address')} />
         </Field>
         <PostalCodeField label="Código postal" value={f.postalCode} onChange={put('postalCode')} error={errors.postalCode} />
-        <Field label="Distrito" error={errors.district}>
-          <ComboBox
-            value={f.district}
-            onChange={(district) => setF((x) => ({ ...x, district, municipality: '' }))}
-            options={DISTRICTS}
-            placeholder="Escreva ou escolha"
-          />
-        </Field>
-        <Field label="Concelho" error={errors.municipality}>
-          <ComboBox
-            value={f.municipality}
-            onChange={put('municipality')}
-            options={MUNICIPALITIES[f.district] ?? []}
-            disabled={!f.district}
-            placeholder={f.district ? 'Escreva ou escolha' : 'Escolha primeiro o distrito'}
-          />
-        </Field>
+        <DistrictMunicipalityFields
+          district={f.district}
+          municipality={f.municipality}
+          onChange={(district, municipality) => setF((x) => ({ ...x, district, municipality }))}
+          errors={errors}
+        />
         <IbanField label="IBAN" value={f.iban} onChange={put('iban')} error={errors.iban} />
         <Field label="Nome do contacto" error={errors.managerName}>
           <Input {...bind('managerName')} />

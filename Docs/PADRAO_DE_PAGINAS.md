@@ -127,6 +127,20 @@ export { default } from '@/pages/public/home'
 
 As sub-rotas de cada área ficam no `<Routes>` do layout (`src/layouts/<área>/index.tsx`).
 
+## 5.1 Componentes e utilitários partilhados
+
+Antes de criar um componente, veja se já existe:
+
+| Para quê                                                     | Onde                                                                                                                                                                          |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Estrutura da área: menu lateral (web) e barra inferior (app) | `DesktopShell` e `MobileShell` em `components/layout/chrome.tsx`; o menu de cada área está em `layouts/<área>`, filtrado por papel e pelas funções do plano (`usePlan().has`) |
+| Tabela, filtros e paginação                                  | `Table`/`Th`/`Td` (`shared/ui/kit`); `ListToolbar`, `SearchBox`, `FilterSelect`, `usePage`, `paginate` e `Pagination` (`components/common/listTools`)                         |
+| Formulário e campos validados                                | `Field`, `Input`, `Select`, `Textarea`; `NifField`, `IbanField`, `PlateField`, `PostalCodeField`, `PhoneField` e `DistrictMunicipalityFields` (`shared/ui/inputs`)            |
+| Envio e pré-visualização de ficheiros                        | `FileField`, `DocumentSides`; `FilePreview` (PDF e imagem) e `PhotoGrid`                                                                                                      |
+| Mensagens, confirmação e estados                             | `toast` e `useAction`; `confirmAction` (nunca o `confirm()` do browser); `Notice`, `Empty`, `Loading`, `ErrorBox`                                                             |
+| Formatos                                                     | `money`, `date`, `dateTime`, `time` (`shared/lib/format`): euro e fuso `Europe/Lisbon` na tela; a API guarda em UTC                                                           |
+| Validadores                                                  | `isValidNif`, `isValidIban`, `isPlate`, `isPostalCode`, `phoneProblem` (`shared/lib/fields`)                                                                                  |
+
 ## 6. Criar uma página nova
 
 1. Criar a pasta `src/pages/<área>/<página>/` com `index.tsx`, `container.ts` e `style.css`.

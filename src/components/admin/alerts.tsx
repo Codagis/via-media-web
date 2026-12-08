@@ -3,7 +3,7 @@ import { ApiError } from '@/shared/api/client'
 import { endpoints, qk } from '@/shared/api/endpoints'
 import type { AccountAlert, AccountAlertKind } from '@/shared/api/types'
 import { date, dateTime, ORG_TYPE, ROLE } from '@/shared/lib/format'
-import { useAction } from '@/shared/ui/feedback'
+import { useAction, confirmAction } from '@/shared/ui/feedback'
 import { Choice, ComboBox } from '@/shared/ui/inputs'
 import { Badge, Button, Card, Empty, Field, Input, KeyValues, Loading, Modal, Notice, Table, Td, Textarea, Th } from '@/shared/ui/kit'
 import { useQuery } from '@tanstack/react-query'
@@ -173,8 +173,14 @@ export function SendAlertModal({
           icon={kind === 'BLOCK' ? <Ban className="size-4" /> : <TriangleAlert className="size-4" />}
           disabled={!who}
           loading={send.isPending}
-          onClick={() =>
-            (kind !== 'BLOCK' || confirm(`Bloquear ${person?.name}? A pessoa deixa de poder trabalhar na plataforma.`)) &&
+          onClick={async () =>
+            (kind !== 'BLOCK' ||
+              (await confirmAction({
+                title: `Bloquear ${person?.name}?`,
+                body: 'A pessoa deixa de poder trabalhar na plataforma.',
+                confirmLabel: 'Bloquear',
+                danger: true,
+              }))) &&
             send.mutate(undefined, { onError: (e) => setErrors(e instanceof ApiError ? e.fieldErrors : {}) })
           }
         >

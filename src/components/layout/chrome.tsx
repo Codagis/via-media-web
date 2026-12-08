@@ -5,7 +5,7 @@ import { logout as oidcLogout } from '@/shared/auth/oidc'
 import { useMe } from '@/shared/auth/session'
 import { useClock, useNow } from '@/shared/lib/clock'
 import { dateTime, relative, ROLE } from '@/shared/lib/format'
-import { toast } from '@/shared/ui/feedback'
+import { toast, confirmAction } from '@/shared/ui/feedback'
 import { cn, Logo, Notice } from '@/shared/ui/kit'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bell, Clock, FastForward, LogOut, Menu, RotateCcw, Undo2, Users, X } from 'lucide-react'
@@ -236,7 +236,7 @@ export function DemoPanel() {
             </button>
             <button
               onClick={async () => {
-                if (!confirm('Repor todos os dados de demonstração?')) return
+                if (!(await confirmAction({ title: 'Repor todos os dados de demonstração?', confirmLabel: 'Repor', danger: true }))) return
                 await endpoints.resetDemo()
                 setServerNow(new Date().toISOString())
                 qc.clear()

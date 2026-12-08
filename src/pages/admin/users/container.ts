@@ -1,5 +1,5 @@
 import { AdminUser, KIND, Kind, useAccounts } from '@/components/admin/users'
-import { useSearch, useTabParam } from '@/components/common/listTools'
+import { usePage, useSearch, useTabParam } from '@/components/common/listTools'
 import { endpoints, qk } from '@/shared/api/endpoints'
 import type { AccountInvite, AccountInviteKind, Organization } from '@/shared/api/types'
 import { hasAnyRole, useMe } from '@/shared/auth/session'
@@ -54,9 +54,11 @@ export function useUsersPage() {
   const [tab, setTab] = useTabParam(TABS)
   const search = useSearch()
   const [creating, setCreating] = useState(false)
+  // Muda de filtro ou de pesquisa → volta à primeira página.
+  const [page, setPage] = usePage(`${tab}|${kind}|${search.q}`)
   const cancel = useAction((id: string) => endpoints.cancelAccountInvite(id), {
     success: 'Convite cancelado: o link deixou de funcionar',
     invalidate: [INVITES],
   })
-  return { isAdmin, navigate, users, orgs, loading, invites, kind, setKind, tab, setTab, search, creating, setCreating, cancel }
+  return { isAdmin, navigate, users, orgs, loading, invites, kind, setKind, tab, setTab, search, creating, setCreating, cancel, page, setPage }
 }

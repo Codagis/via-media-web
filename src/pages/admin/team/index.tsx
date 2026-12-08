@@ -3,7 +3,7 @@ import { ApiError } from '@/shared/api/client'
 import type { Perms } from '@/shared/api/types'
 import { dateTime } from '@/shared/lib/format'
 import { AREAS, LEVEL_LABEL, samePerms } from '@/shared/lib/teamAccess'
-import { toast } from '@/shared/ui/feedback'
+import { toast, confirmAction } from '@/shared/ui/feedback'
 import { ComboBox, PhoneField } from '@/shared/ui/inputs'
 import { Badge, Button, Card, CardHeader, cn, Empty, Field, Input, Loading, Modal, Notice, PageHeader, Table, Tabs, Td, Th } from '@/shared/ui/kit'
 import { Ban, ChevronDown, Link2, Mail, Pencil, Plus, ShieldCheck, Trash2, UserPlus, Users } from 'lucide-react'
@@ -202,7 +202,10 @@ function AccessModal({ u, roles, self, onClose }: { u: TeamUser; roles: RoleRow[
                 variant="danger"
                 icon={<Ban className="size-4" />}
                 loading={status.isPending}
-                onClick={() => confirm(`Bloquear o acesso de ${u.name} ao painel?`) && status.mutate('BLOCKED')}
+                onClick={async () =>
+                  (await confirmAction({ title: `Bloquear o acesso de ${u.name} ao painel?`, confirmLabel: 'Bloquear acesso', danger: true })) &&
+                  status.mutate('BLOCKED')
+                }
               >
                 Bloquear acesso
               </Button>
@@ -242,7 +245,9 @@ function RoleModal({ role, onClose }: { role: RoleRow | null; onClose: () => voi
               icon={<Trash2 className="size-4" />}
               loading={remove.isPending}
               disabled={role.people > 0}
-              onClick={() => confirm(`Apagar o cargo ${role.name}?`) && remove.mutate(undefined)}
+              onClick={async () =>
+                (await confirmAction({ title: `Apagar o cargo ${role.name}?`, confirmLabel: 'Apagar', danger: true })) && remove.mutate(undefined)
+              }
             >
               Apagar
             </Button>

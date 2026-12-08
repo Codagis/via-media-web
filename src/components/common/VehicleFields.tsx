@@ -2,10 +2,10 @@ import { ApiError } from '@/shared/api/client'
 import { endpoints, qk } from '@/shared/api/endpoints'
 import type { VehicleInput } from '@/shared/api/types'
 import { onlyDigits } from '@/shared/lib/fields'
-import { CATEGORY, DISTRICTS, MUNICIPALITIES } from '@/shared/lib/format'
+import { CATEGORY } from '@/shared/lib/format'
 import { categoriesFor, MAX_AGE, modelCategories, modelsOf, setCatalogExtra, vehicleBrands } from '@/shared/lib/vehicleCatalog'
 import { useAction } from '@/shared/ui/feedback'
-import { ComboBox, DocumentSides, PlateField } from '@/shared/ui/inputs'
+import { ComboBox, DistrictMunicipalityFields, DocumentSides, PlateField } from '@/shared/ui/inputs'
 import { Badge, Button, Field, Input, Modal, Textarea } from '@/shared/ui/kit'
 import { useQuery } from '@tanstack/react-query'
 import { SearchX } from 'lucide-react'
@@ -101,23 +101,14 @@ export function VehicleFields({
           </p>
         )}
       </div>
-      <Field label="Distrito" error={errors.district} hint="Onde o carro circula: é o que cruza com as campanhas." required>
-        <ComboBox
-          value={f.district}
-          onChange={(district) => onChange({ ...f, district, municipality: '' })}
-          options={DISTRICTS}
-          placeholder="Escreva ou escolha o distrito"
-        />
-      </Field>
-      <Field label="Concelho" error={errors.municipality} required>
-        <ComboBox
-          value={f.municipality}
-          onChange={(municipality) => onChange({ ...f, municipality })}
-          options={MUNICIPALITIES[f.district] ?? []}
-          disabled={!f.district}
-          placeholder={f.district ? 'Escreva ou escolha o concelho' : 'Escolha primeiro o distrito'}
-        />
-      </Field>
+      <DistrictMunicipalityFields
+        district={f.district}
+        municipality={f.municipality}
+        onChange={(district, municipality) => onChange({ ...f, district, municipality })}
+        errors={errors}
+        districtHint="Onde o carro circula: é o que cruza com as campanhas."
+        required
+      />
       <DocumentSides
         label="Certificado de matrícula"
         front={f.certificateFrontName}

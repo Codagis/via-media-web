@@ -11,6 +11,7 @@ import { CircleCheck, Clock, Download, Eye, FileCode2, Landmark, Layers } from '
 import { Link, Navigate } from 'react-router'
 import { exportBatch, PAY, useAdminPaid, useAdminToPay, useConfirmPayoutPaid, usePayList, usePayPayments } from './container'
 import './style.css'
+import { confirmAction } from '@/shared/ui/feedback'
 
 export default function PayPayments() {
   const { route, payouts, batches, camps, search, decide } = usePayPayments()
@@ -279,7 +280,12 @@ function AdminToPay({ rows, batches, all }: { rows: PayoutRequest[]; batches: Pa
                           size="sm"
                           icon={<CircleCheck className="size-3.5" />}
                           loading={markPaid.isPending}
-                          onClick={() => confirm(`Confirmar que as ${b.items.length} transferências foram feitas?`) && markPaid.mutate(b.id)}
+                          onClick={async () =>
+                            (await confirmAction({
+                              title: `Confirmar que as ${b.items.length} transferências foram feitas?`,
+                              confirmLabel: 'Marcar como pago',
+                            })) && markPaid.mutate(b.id)
+                          }
                         >
                           Marcar como pago
                         </Button>

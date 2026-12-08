@@ -6,6 +6,7 @@ import { Badge, Button, Card, Empty, Input, KeyValues, Loading, Modal, Notice, P
 import { CircleCheck } from 'lucide-react'
 import { type IncidentRow, useCases, useIncidentModal, useWithdrawalModal, WITHDRAWAL_STATE, type WithdrawalRow } from './container'
 import './style.css'
+import { confirmAction } from '@/shared/ui/feedback'
 
 export default function Cases() {
   const {
@@ -189,8 +190,13 @@ function WithdrawalModal({ x, onClose }: { x: WithdrawalRow; onClose: () => void
             <Button
               variant="danger"
               loading={decide.isPending && decide.variables === 'BLOCKED'}
-              onClick={() =>
-                confirm('Bloquear definitivamente? A pessoa só poderá ver o histórico, os pagamentos pendentes e recorrer.') && decide.mutate('BLOCKED')
+              onClick={async () =>
+                (await confirmAction({
+                  title: 'Bloquear definitivamente?',
+                  body: 'A pessoa só poderá ver o histórico, os pagamentos pendentes e recorrer.',
+                  confirmLabel: 'Bloquear',
+                  danger: true,
+                })) && decide.mutate('BLOCKED')
               }
             >
               Bloquear

@@ -20,12 +20,12 @@ import { useAgencyArea } from './container'
 import './style.css'
 
 export default function AgencyArea() {
-  const { me } = useAgencyArea()
+  const { me, has } = useAgencyArea()
   // A marca com contrato direto lança as próprias campanhas: não tem clientes a quem cobrar.
   const nav = [
     { to: '/agency/campaigns', label: 'Campanhas', icon: <Megaphone /> },
     ...(me?.directBrand ? [] : [{ to: '/agency/clients', label: 'Clientes', icon: <Store /> }]),
-    { to: '/agency/installers', label: 'Instaladores', icon: <Wrench /> },
+    ...(has('INSTALLERS') ? [{ to: '/agency/installers', label: 'Instaladores', icon: <Wrench /> }] : []),
     { to: '/agency/inventory', label: 'Inventário potencial', icon: <Layers /> },
     { to: '/agency/campaigns/new', label: 'Nova campanha', icon: <Plus />, end: true },
     {

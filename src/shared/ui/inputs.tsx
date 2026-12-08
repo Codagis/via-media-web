@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
+import { DISTRICTS, MUNICIPALITIES } from '@/shared/lib/portugal'
 import {
   isPlate,
   isPostalCode,
@@ -238,6 +239,43 @@ const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCa
  * Lista em que também se escreve: filtra sem olhar a acentos nem maiúsculas.
  * Só aceita opções da lista; o que não corresponder volta ao valor anterior.
  */
+/**
+ * Distrito e concelho de Portugal: o concelho só fica disponível depois do distrito e mostra apenas os
+ * concelhos desse distrito. Mudar de distrito limpa o concelho.
+ */
+export function DistrictMunicipalityFields({
+  district,
+  municipality,
+  onChange,
+  errors = {},
+  required,
+  districtHint,
+}: {
+  district: string
+  municipality: string
+  onChange: (district: string, municipality: string) => void
+  errors?: { district?: string; municipality?: string }
+  required?: boolean
+  districtHint?: string
+}) {
+  return (
+    <>
+      <Field label="Distrito" error={errors.district} hint={districtHint} required={required}>
+        <ComboBox value={district} onChange={(d) => onChange(d, '')} options={DISTRICTS} placeholder="Escreva ou escolha o distrito" />
+      </Field>
+      <Field label="Concelho" error={errors.municipality} required={required}>
+        <ComboBox
+          value={municipality}
+          onChange={(m) => onChange(district, m)}
+          options={MUNICIPALITIES[district] ?? []}
+          disabled={!district}
+          placeholder={district ? 'Escreva ou escolha o concelho' : 'Escolha primeiro o distrito'}
+        />
+      </Field>
+    </>
+  )
+}
+
 export function ComboBox({
   value,
   onChange,

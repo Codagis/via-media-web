@@ -2,7 +2,7 @@ import type { InstallerJob } from '@/shared/api/types'
 import { DAMAGE_POLICY, VINYL_SIZE, applicationAngles, applicationText, categoryNames, date, dateTime, hasExterior } from '@/shared/lib/format'
 import { CameraCapture } from '@/shared/native/CameraCapture'
 import { ANGLE_LABEL } from '@/shared/native/proof'
-import { PhotoGrid } from '@/shared/ui/feedback'
+import { PhotoGrid, confirmAction } from '@/shared/ui/feedback'
 import { Badge, Button, Card, CardBody, CardHeader, Checkbox, Field, Loading, Notice, Textarea } from '@/shared/ui/kit'
 import { Camera, CheckCheck, UserX } from 'lucide-react'
 import { Link } from 'react-router'
@@ -112,7 +112,10 @@ export default function JobDetail() {
             variant="dangerSoft"
             icon={<UserX className="size-4" />}
             loading={noShow.isPending}
-            onClick={() => confirm(`Dar baixa de ${cv.plate} por falta de comparecimento?`) && noShow.mutate(undefined)}
+            onClick={async () =>
+              (await confirmAction({ title: `Dar baixa de ${cv.plate} por falta de comparecimento?`, confirmLabel: 'Dar baixa', danger: true })) &&
+              noShow.mutate(undefined)
+            }
           >
             O carro não compareceu
           </Button>
@@ -164,7 +167,9 @@ export default function JobDetail() {
                     block
                     variant="danger"
                     loading={reject.isPending}
-                    onClick={() => confirm('Dar baixa sem aplicar o vinil?') && reject.mutate(undefined)}
+                    onClick={async () =>
+                      (await confirmAction({ title: 'Dar baixa sem aplicar o vinil?', confirmLabel: 'Dar baixa', danger: true })) && reject.mutate(undefined)
+                    }
                   >
                     Não aplicar o vinil
                   </Button>

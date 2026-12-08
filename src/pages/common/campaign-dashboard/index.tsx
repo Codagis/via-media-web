@@ -20,7 +20,7 @@ import {
 } from '@/shared/lib/format'
 import { MapView } from '@/shared/map/MapView'
 import { BarList, ColumnChart } from '@/shared/ui/charts'
-import { PhotoGrid } from '@/shared/ui/feedback'
+import { PhotoGrid, confirmAction } from '@/shared/ui/feedback'
 import {
   Badge,
   BrandLogo,
@@ -70,7 +70,14 @@ export default function CampaignDashboardPage({ brand = false }: { brand?: boole
               <Button
                 variant="danger"
                 loading={cancel.isPending}
-                onClick={() => confirm('Cancelar a campanha? As vagas reservadas são libertadas.') && cancel.mutate(undefined)}
+                onClick={async () =>
+                  (await confirmAction({
+                    title: 'Cancelar a campanha?',
+                    body: 'As vagas reservadas são libertadas.',
+                    confirmLabel: 'Cancelar a campanha',
+                    danger: true,
+                  })) && cancel.mutate(undefined)
+                }
               >
                 Cancelar
               </Button>
