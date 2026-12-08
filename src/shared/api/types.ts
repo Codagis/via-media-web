@@ -1511,3 +1511,34 @@ export interface Page<T> {
   totalElements: number
   totalPages: number
 }
+
+/** Visibilidade de um ficheiro no storage: privado (link assinado) ou público (logótipos). */
+export type FileVisibility = 'PRIVATE' | 'PUBLIC'
+
+/** Link assinado para enviar um ficheiro direto para o storage (POST /files/uploads). */
+export interface UploadSlot {
+  /** Id do ficheiro, já registado como pendente: é o que as outras telas enviam. */
+  fileId: string
+  objectKey: string
+  visibility: FileVisibility
+  method: 'PUT'
+  url: string
+  /** Cabeçalhos assinados: enviar exatamente estes no PUT. */
+  headers: Record<string, string>
+  expiresAt: string
+}
+
+/** Ficheiro na API (GET /files/{id}). Pendente até a API confirmar o conteúdo, na primeira utilização. */
+export interface UploadedFile {
+  id: string
+  status: 'PENDING' | 'READY'
+  originalName: string
+  contentType: string
+  sizeBytes: number
+  /** Só depois de confirmado. */
+  sha256: string | null
+  visibility: FileVisibility
+  /** Só nos ficheiros públicos; os privados leem-se por `fileDownloadUrl`. */
+  publicUrl: string | null
+  createdAt: string
+}
