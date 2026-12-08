@@ -1,7 +1,8 @@
 /**
  * Na demonstração não há servidor de ficheiros: o que a pessoa anexa fica no próprio navegador (IndexedDB), que é
  * partilhado pelos separadores. Assim, quem confere um recibo vê o ficheiro que foi mesmo carregado, noutro
- * perfil ou noutro separador. Na API real, o ficheiro vai para o storage por URL pré-assinada.
+ * perfil ou noutro separador. Na API real, o ficheiro vai para o storage por URL pré-assinada (`uploadFile`) e aqui
+ * fica só o id que a API lhe deu.
  */
 const DB_NAME = 'vm-files'
 const STORE = 'files'
@@ -42,6 +43,11 @@ export function rememberUpload(file: File): string {
   recent.set(file.name, id)
   void run('readwrite', (s) => s.put({ name: file.name, type: file.type, blob: file } satisfies StoredFile, id)).catch(() => recent.delete(file.name))
   return id
+}
+
+/** API real: o id que a API deu ao ficheiro enviado com este nome (o envio é feito por `uploadFile`). */
+export function rememberUploadedFile(name: string, fileId: string) {
+  recent.set(name, fileId)
 }
 
 /** O id do ficheiro que acabou de ser anexado com este nome (ou nada, se não foi anexado neste separador). */

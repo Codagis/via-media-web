@@ -1,6 +1,7 @@
 import {
   forwardRef,
   useEffect,
+  useState,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
   type ReactNode,
@@ -10,11 +11,12 @@ import {
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router'
 import { ChevronLeft, CircleAlert, Inbox, LoaderCircle, X } from 'lucide-react'
-import { ApiError } from '@/shared/api/client'
+import { API_MODE, ApiError } from '@/shared/api/client'
+import { uploadFile } from '@/shared/api/files'
 import { errorMessage } from '@/shared/api/errors'
 import type { Tone } from '@/shared/lib/format'
 import { capitalizeFirst } from '@/shared/lib/fields'
-import { rememberUpload } from '@/shared/lib/fileStore'
+import { rememberUpload, rememberUploadedFile } from '@/shared/lib/fileStore'
 
 export const cn = (...c: (string | number | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
@@ -218,14 +220,40 @@ export function FileField({
   required?: boolean
   className?: string
 }) {
+  const [sending, setSending] = useState(false)
+  const [uploadError, setUploadError] = useState<string | null>(null)
+  // API real: o ficheiro sobe logo para o storage (link assinado) e só fica anexado depois de enviado.
+  const send = async (input: HTMLInputElement, file: File) => {
+    setUploadError(null)
+    setSending(true)
+    try {
+      const uploaded = await uploadFile(file)
+      rememberUploadedFile(file.name, uploaded.id)
+      onChange(file.name)
+    } catch (e) {
+      setUploadError(errorMessage(e).detail)
+      input.value = ''
+      onChange('')
+    } finally {
+      setSending(false)
+    }
+  }
   return (
-    <Field label={label} error={error} hint={value ? `Anexado: ${value}` : hint} required={required} className={className}>
+    <Field
+      label={label}
+      error={error ?? uploadError ?? undefined}
+      hint={sending ? 'A enviar o ficheiro…' : value ? `Anexado: ${value}` : hint}
+      required={required}
+      className={className}
+    >
       {/* Como na Austera: no telemóvel, o seletor do sistema oferece a câmara ou um ficheiro. */}
       <Input
         type="file"
         accept="image/*,.pdf,.heic,.heif,image/heic,image/heif"
+        disabled={sending}
         onChange={(e) => {
           const file = e.target.files?.[0]
+          if (API_MODE === 'http' && file) return void send(e.currentTarget, file)
           // Na demonstração, o ficheiro fica guardado no navegador para quem o confere o ver.
           if (file) rememberUpload(file)
           onChange(file?.name ?? '')

@@ -131,7 +131,7 @@ export async function download(path: string) {
   const bearer = await hooks.authToken?.()
   const res = await fetch(BASE + path, { credentials: 'same-origin', headers: bearer ? { Authorization: `Bearer ${bearer}` } : {} })
   if (!res.ok) throw new ApiError(await res.json().catch(() => ({ type: 'about:blank', title: 'Erro', status: res.status })))
-  const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'ficheiro'
+  const name = fileNameOf(res.headers.get('Content-Disposition') ?? '')
   const blob = await res.blob()
   const url = URL.createObjectURL(blob)
   const a = Object.assign(document.createElement('a'), { href: url, download: name })
@@ -142,8 +142,24 @@ export async function download(path: string) {
   return name
 }
 
-/** Upload direto ao storage por URL pré-assinada: o ficheiro não passa pela API. */
-export async function uploadToStorage(uploadUrl: string, file: Blob) {
-  const res = await fetch(uploadUrl, { method: 'PUT', body: file, headers: { 'Content-Type': file.type || 'application/octet-stream' } })
+/** O nome do ficheiro no Content-Disposition: prefere `filename*` (UTF-8, com acentos) a `filename`. */
+export function fileNameOf(disposition: string) {
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1]
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded)
+    } catch {
+      // segue para o filename simples
+    }
+  }
+  return /filename="([^"]+)"/.exec(disposition)?.[1] ?? 'ficheiro'
+}
+
+/**
+ * Upload direto ao storage por URL pré-assinada: o ficheiro não passa pela API. `headers` são os cabeçalhos
+ * assinados que a API devolve com o link (ex.: Content-Type); têm de ir iguais, senão o storage recusa.
+ */
+export async function uploadToStorage(uploadUrl: string, file: Blob, headers?: Record<string, string>) {
+  const res = await fetch(uploadUrl, { method: 'PUT', body: file, headers: headers ?? { 'Content-Type': file.type || 'application/octet-stream' } })
   if (!res.ok) throw new ApiError({ type: 'about:blank', title: 'Falha no envio', status: res.status, detail: 'O envio do ficheiro falhou. Tente de novo.' })
 }
