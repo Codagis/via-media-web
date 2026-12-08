@@ -92,11 +92,6 @@ export async function login({ returnTo = currentPath(), prompt, maxAge }: LoginO
   window.location.assign(`${OIDC_URL}/auth?${params}`)
 }
 
-/** Página "Esqueci a palavra-passe" do Keycloak. */
-export function resetPasswordUrl() {
-  return `${KEYCLOAK_URL}/realms/${REALM}/login-actions/reset-credentials?${new URLSearchParams({ client_id: CLIENT_ID })}`
-}
-
 /**
  * Conclui o login na página de regresso: valida o state e troca o código pelos tokens.
  * Devolve a página a abrir. Uma só vez por regresso (o React pode chamar duas vezes em desenvolvimento).
