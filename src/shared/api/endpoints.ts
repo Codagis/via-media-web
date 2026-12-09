@@ -1,6 +1,5 @@
 import { API_MODE, api, download } from './client'
 import type {
-  FileVisibility,
   UploadSlot,
   UploadedFile,
   MyPlan,
@@ -455,8 +454,7 @@ export const endpoints = {
   verifyAudit: () => api.get<{ ok: boolean; brokenAt: number | null; checked: number }>('/admin/audit/verify'),
 
   // Ficheiros (RNF-08): o envio completo está em uploadFile (shared/api/files).
-  fileUploadSlot: (body: { fileName: string; contentType: string; sizeBytes: number; visibility?: FileVisibility }) =>
-    api.post<UploadSlot>('/files/uploads', body),
+  fileUploadSlot: (body: { fileName: string; contentType: string; sizeBytes: number }) => api.post<UploadSlot>('/files/uploads', body),
   file: (id: string) => api.get<UploadedFile>(`/files/${id}`),
   /** Link assinado e temporário (poucos minutos): pedir quando a pessoa abre o ficheiro, não guardar. */
   fileDownloadUrl: (id: string) => api.get<{ url: string; expiresAt: string }>(`/files/${id}/download-url`),
