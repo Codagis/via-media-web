@@ -4,7 +4,7 @@ import { API_MODE, ApiError } from '@/shared/api/client'
 import { endpoints, qk } from '@/shared/api/endpoints'
 import { errorMessage } from '@/shared/api/errors'
 import type { CompanySignupInput, CompanySignupResult, CompanySignupType, SignupInput, SignupType } from '@/shared/api/types'
-import { homePath } from '@/shared/auth/session'
+import { homePath, useSessionRedirect } from '@/shared/auth/session'
 import { useTurnstile } from '@/shared/auth/turnstile'
 import { companySignupErrors, companySignupRequest, signupErrorGroup } from '@/shared/lib/signup'
 import { toast, useAction } from '@/shared/ui/feedback'
@@ -84,7 +84,9 @@ export function plansState(q: { isPending: boolean; isError: boolean; data?: unk
 export function useSignupPage() {
   const [type, setType] = useState<SignupType | null>(null)
   const option = OPTIONS.find((o) => o.type === type)
-  return { setType, option, options: visibleOptions(API_MODE) }
+  // Quem já tem sessão no Keycloak não cria conta: vai para a área do seu papel.
+  const { checking, home } = useSessionRedirect()
+  return { setType, option, options: visibleOptions(API_MODE), checking, home }
 }
 
 /**

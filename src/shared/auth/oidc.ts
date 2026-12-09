@@ -4,7 +4,8 @@ import { Capacitor } from '@capacitor/core'
  * Login pelo Keycloak (OpenID Connect, authorization code com PKCE S256), sem segredo no browser.
  *
  * - Os tokens ficam só em memória (nunca em localStorage/sessionStorage). Ao recarregar a página, o login
- *   repete-se sem pedir a palavra-passe enquanto a sessão do Keycloak estiver ativa.
+ *   repete-se sem pedir a palavra-passe enquanto a sessão do Keycloak estiver ativa; no /login e no /cadastro,
+ *   checkSession() confirma isso sem mostrar nada (prompt=none).
  * - A renovação é automática e só quando um pedido precisa: se a pessoa esteve 30 minutos sem usar o
  *   site, não se renova e a sessão termina (as 10 horas no total são controladas pelo Keycloak).
  * - No app (Capacitor) usa o cliente via-media-app; na web, o via-media-web.
@@ -37,7 +38,18 @@ interface PendingLogin {
   state: string
   verifier: string
   returnTo: string
+  /** Verificação silenciosa (prompt=none): sem sessão no Keycloak, volta à página sem mostrar erro. */
+  silent?: boolean
 }
+
+/** Resultado do regresso do Keycloak: `signedIn` é false quando a verificação silenciosa não encontrou sessão. */
+export interface LoginResult {
+  returnTo: string
+  signedIn: boolean
+}
+
+/** Erros de prompt=none que só querem dizer "sem sessão ativa" (o Keycloak teria de mostrar uma página). */
+const NO_SESSION_ERRORS = ['login_required', 'interaction_required', 'consent_required']
 
 export interface LoginOptions {
   /** Página a abrir depois do login. Por omissão, a atual. */
@@ -51,7 +63,7 @@ export interface LoginOptions {
 let tokens: Tokens | null = null
 let lastActivity = Date.now()
 let refreshing: Promise<boolean> | null = null
-let completing: Promise<string> | null = null
+let completing: Promise<LoginResult> | null = null
 
 export const isAuthenticated = () => tokens !== null
 const redirectUri = () => `${window.location.origin}${CALLBACK_PATH}`
@@ -74,8 +86,21 @@ export function startActivityTracking() {
 }
 
 /** Vai para o login do Keycloak. Com a sessão do Keycloak ativa, volta logo sem pedir nada. */
-export async function login({ returnTo = currentPath(), prompt, maxAge }: LoginOptions = {}) {
-  const pending: PendingLogin = { state: randomString(16), verifier: randomString(48), returnTo }
+export function login(options: LoginOptions = {}) {
+  return authorize(options)
+}
+
+/**
+ * Verifica, sem mostrar nada, se a sessão do Keycloak está ativa (prompt=none). Com sessão, o Keycloak volta ao
+ * /auth/callback com o código e a pessoa entra; sem sessão, volta com error=login_required e o callback reabre
+ * `returnTo` com `sessionChecked` no estado da navegação (não volta a verificar: sem ciclos).
+ */
+export function checkSession(returnTo: string) {
+  return authorize({ returnTo, prompt: 'none', silent: true })
+}
+
+async function authorize({ returnTo = currentPath(), prompt, maxAge, silent }: Omit<LoginOptions, 'prompt'> & { prompt?: 'login' | 'none'; silent?: boolean }) {
+  const pending: PendingLogin = { state: randomString(16), verifier: randomString(48), returnTo, silent }
   sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending))
   const params = new URLSearchParams({
     client_id: CLIENT_ID,
@@ -96,7 +121,7 @@ export async function login({ returnTo = currentPath(), prompt, maxAge }: LoginO
  * Conclui o login na página de regresso: valida o state e troca o código pelos tokens.
  * Devolve a página a abrir. Uma só vez por regresso (o React pode chamar duas vezes em desenvolvimento).
  */
-export function completeLogin(search: string): Promise<string> {
+export function completeLogin(search: string): Promise<LoginResult> {
   completing ??= exchangeCode(search)
   return completing
 }
@@ -105,12 +130,15 @@ async function exchangeCode(search: string) {
   const params = new URLSearchParams(search)
   const pending = JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? 'null') as PendingLogin | null
   sessionStorage.removeItem(PENDING_KEY)
-  if (params.get('error')) throw new Error(params.get('error_description') ?? 'O login foi cancelado.')
+  const error = params.get('error')
+  if (error && pending?.silent && params.get('state') === pending.state && NO_SESSION_ERRORS.includes(error))
+    return { returnTo: pending.returnTo, signedIn: false }
+  if (error) throw new Error(params.get('error_description') ?? 'O login foi cancelado.')
   const code = params.get('code')
   if (!pending || !code || params.get('state') !== pending.state) throw new Error('O pedido de login não é válido ou já foi usado. Entre novamente.')
   await requestTokens({ grant_type: 'authorization_code', code, redirect_uri: redirectUri(), code_verifier: pending.verifier })
   lastActivity = Date.now()
-  return pending.returnTo
+  return { returnTo: pending.returnTo, signedIn: true }
 }
 
 async function requestTokens(body: Record<string, string>) {

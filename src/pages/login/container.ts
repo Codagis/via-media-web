@@ -1,8 +1,8 @@
 import { API_MODE } from '@/shared/api/client'
 import { endpoints, qk } from '@/shared/api/endpoints'
 import type { Role } from '@/shared/api/types'
-import { type EndReason, isAuthenticated, login } from '@/shared/auth/oidc'
-import { homePath, useMe, useSessionFlag } from '@/shared/auth/session'
+import { type EndReason, login } from '@/shared/auth/oidc'
+import { homePath, useSessionFlag, useSessionRedirect } from '@/shared/auth/session'
 import { toast } from '@/shared/ui/feedback'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Building2, Car, Megaphone, ShieldCheck, Smartphone, Store, Wrench } from 'lucide-react'
@@ -59,8 +59,7 @@ export function useLoginPage() {
   const location = useLocation()
   const reason = END_REASON[params.get('motivo') as EndReason] ?? null
   const from = (location.state as { from?: string } | null)?.from
-  const signedIn = API_MODE === 'http' && isAuthenticated()
-  const { data: me } = useMe()
+  const { checking, home } = useSessionRedirect()
   const signIn = () => void login({ returnTo: from ?? '/login' })
-  return { navigate, expired, personas, enter, reason, signIn, home: signedIn && me ? homePath(me) : null }
+  return { navigate, expired, personas, enter, reason, signIn, checking, home }
 }

@@ -6,7 +6,7 @@ import { API_MODE, ApiError, configureClient } from '@/shared/api/client'
 import { endpoints, qk } from '@/shared/api/endpoints'
 import type { CurrentUser, Role } from '@/shared/api/types'
 import { ErrorBox, Loading } from '@/shared/ui/kit'
-import { accessToken, isAuthenticated, login, logout, refresh } from './oidc'
+import { accessToken, checkSession, isAuthenticated, login, logout, refresh } from './oidc'
 
 export type Area = 'agency' | 'brand' | 'fleet' | 'driver' | 'installer' | 'admin'
 
@@ -45,6 +45,25 @@ export function useMe() {
     retry: false,
     staleTime: 5 * 60_000,
   })
+}
+
+/**
+ * /login e /cadastro (modo http): os tokens só vivem em memória, por isso depois de recarregar ou de escrever o
+ * endereço a pessoa parece não ter sessão. Ao abrir a tela, verifica uma vez em silêncio a sessão do Keycloak e,
+ * com sessão, leva para a área do papel. Não verifica de novo quando a página volta dessa verificação
+ * (`sessionChecked`) nem depois de terminar a sessão (`?motivo=`).
+ * Devolve `checking` (a verificar: mostrar «A validar sessão…») e `home` (com sessão: para onde redirecionar).
+ */
+export function useSessionRedirect() {
+  const location = useLocation()
+  const checked = !!(location.state as { sessionChecked?: boolean } | null)?.sessionChecked || new URLSearchParams(location.search).has('motivo')
+  const signedIn = API_MODE === 'http' && isAuthenticated()
+  const checking = API_MODE === 'http' && !signedIn && !checked
+  const { data: me } = useMe()
+  useEffect(() => {
+    if (checking) void checkSession(location.pathname + location.search)
+  }, [checking, location.pathname, location.search])
+  return { checking, home: signedIn && me ? homePath(me) : null }
 }
 
 /** Depois de pedir um login novo com o segundo fator, não volta a pedir durante este tempo (evita ciclos). */

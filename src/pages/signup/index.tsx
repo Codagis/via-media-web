@@ -8,7 +8,7 @@ import { DistrictMunicipalityFields, IbanField, NifField, PhoneField, PostalCode
 import { Button, Card, Checkbox, ErrorBox, Field, FileField, Input, Loading, Logo, Notice } from '@/shared/ui/kit'
 import { ArrowLeft, Check, CircleAlert, MailCheck, RotateCw, Sparkles } from 'lucide-react'
 import { type ReactNode } from 'react'
-import { Link } from 'react-router'
+import { Link, Navigate } from 'react-router'
 import { isCompanyType, type SignupOption, useCompanySignupForm, useIndependentSignupForm, useSignupPage } from './container'
 import './style.css'
 
@@ -24,7 +24,14 @@ function Shell({ children }: { children: ReactNode }) {
 }
 
 export default function SignupPage() {
-  const { setType, option, options } = useSignupPage()
+  const { setType, option, options, checking, home } = useSignupPage()
+  if (home) return <Navigate to={home} replace />
+  if (checking)
+    return (
+      <Shell>
+        <Loading label="A validar sessão…" />
+      </Shell>
+    )
   if (option && isCompanyType(option.type)) return <CompanySignupForm key={option.type} option={option} type={option.type} onBack={() => setType(null)} />
   if (option) return <IndependentSignupForm option={option} onBack={() => setType(null)} />
   return (
