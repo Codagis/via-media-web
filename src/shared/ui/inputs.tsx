@@ -40,8 +40,9 @@ function useTouched() {
 export function NifField({ label, value, onChange, error, hint, required, className, disabled, placeholder }: FieldProps) {
   const t = useTouched()
   const problem = t.touched ? nifProblem(value) : ''
+  const shown = error || problem || undefined
   return (
-    <Field label={label} error={error || problem || undefined} hint={hint} required={required} className={className}>
+    <Field label={label} error={shown} hint={hint} required={required} className={className}>
       <Input
         inputMode="numeric"
         maxLength={9}
@@ -51,6 +52,7 @@ export function NifField({ label, value, onChange, error, hint, required, classN
         placeholder={placeholder ?? '9 algarismos'}
         onChange={(e) => onChange(onlyDigits(e.target.value, 9))}
         onBlur={t.onBlur}
+        aria-invalid={!!shown}
       />
     </Field>
   )
@@ -59,8 +61,9 @@ export function NifField({ label, value, onChange, error, hint, required, classN
 export function IbanField({ label, value, onChange, error, hint, required, className, disabled }: FieldProps) {
   const t = useTouched()
   const problem = t.touched && value && !isValidIban(value) ? 'IBAN inválido: confira as letras e os algarismos (no máximo 25).' : ''
+  const shown = error || problem || undefined
   return (
-    <Field label={label} error={error || problem || undefined} hint={hint} required={required} className={className}>
+    <Field label={label} error={shown} hint={hint} required={required} className={className}>
       <Input
         keepCase
         spellCheck={false}
@@ -70,6 +73,7 @@ export function IbanField({ label, value, onChange, error, hint, required, class
         placeholder="PT50 0000 0000 00000000000 00"
         onChange={(e) => onChange(maskIban(e.target.value))}
         onBlur={t.onBlur}
+        aria-invalid={!!shown}
       />
     </Field>
   )
@@ -78,8 +82,9 @@ export function IbanField({ label, value, onChange, error, hint, required, class
 export function PostalCodeField({ label, value, onChange, error, hint, required, className, disabled }: FieldProps) {
   const t = useTouched()
   const problem = t.touched && value && !isPostalCode(value) ? 'Use o formato 1234-567.' : ''
+  const shown = error || problem || undefined
   return (
-    <Field label={label} error={error || problem || undefined} hint={hint} required={required} className={className}>
+    <Field label={label} error={shown} hint={hint} required={required} className={className}>
       <Input
         inputMode="numeric"
         maxLength={8}
@@ -89,6 +94,7 @@ export function PostalCodeField({ label, value, onChange, error, hint, required,
         placeholder="0000-000"
         onChange={(e) => onChange(maskPostalCode(e.target.value))}
         onBlur={t.onBlur}
+        aria-invalid={!!shown}
       />
     </Field>
   )
@@ -97,8 +103,9 @@ export function PostalCodeField({ label, value, onChange, error, hint, required,
 export function PlateField({ label, value, onChange, error, hint, required, className, disabled }: FieldProps) {
   const t = useTouched()
   const problem = t.touched && value && !isPlate(value) ? 'Use o formato XX-XX-XX.' : ''
+  const shown = error || problem || undefined
   return (
-    <Field label={label} error={error || problem || undefined} hint={hint} required={required} className={className}>
+    <Field label={label} error={shown} hint={hint} required={required} className={className}>
       <Input
         keepCase
         autoCapitalize="characters"
@@ -109,6 +116,7 @@ export function PlateField({ label, value, onChange, error, hint, required, clas
         placeholder="AA-00-AA"
         onChange={(e) => onChange(maskPlate(e.target.value))}
         onBlur={t.onBlur}
+        aria-invalid={!!shown}
       />
     </Field>
   )
@@ -119,8 +127,9 @@ export function PhoneField({ label, value, onChange, error, hint, required, clas
   const t = useTouched()
   const { code, national } = phoneParts(value)
   const problem = t.touched && national ? phoneProblem(value) : ''
+  const shown = error || problem || undefined
   return (
-    <Field label={label} error={error || problem || undefined} hint={hint} required={required} className={className}>
+    <Field label={label} error={shown} hint={hint} required={required} className={className}>
       <span className="flex gap-2">
         <span className="w-[7.75rem] shrink-0">
           <ComboBox
@@ -129,6 +138,7 @@ export function PhoneField({ label, value, onChange, error, hint, required, clas
             matchHint
             listClassName="min-w-[14rem]"
             value={code}
+            invalid={!!shown}
             disabled={disabled}
             onChange={(c) => onChange(joinPhone(c, national))}
             options={PHONE_CODES.map(([c, iso, country]) => ({ value: c, label: `${iso} +${c}`, hint: country }))}
@@ -144,6 +154,7 @@ export function PhoneField({ label, value, onChange, error, hint, required, clas
             placeholder="912345678"
             onChange={(e) => onChange(joinPhone(code, onlyDigits(e.target.value, 12)))}
             onBlur={t.onBlur}
+            aria-invalid={!!shown}
           />
         </span>
       </span>
@@ -261,7 +272,13 @@ export function DistrictMunicipalityFields({
   return (
     <>
       <Field label="Distrito" error={errors.district} hint={districtHint} required={required}>
-        <ComboBox value={district} onChange={(d) => onChange(d, '')} options={DISTRICTS} placeholder="Escreva ou escolha o distrito" />
+        <ComboBox
+          value={district}
+          onChange={(d) => onChange(d, '')}
+          options={DISTRICTS}
+          invalid={!!errors.district}
+          placeholder="Escreva ou escolha o distrito"
+        />
       </Field>
       <Field label="Concelho" error={errors.municipality} required={required}>
         <ComboBox
@@ -269,6 +286,7 @@ export function DistrictMunicipalityFields({
           onChange={(m) => onChange(district, m)}
           options={MUNICIPALITIES[district] ?? []}
           disabled={!district}
+          invalid={!!errors.municipality}
           placeholder={district ? 'Escreva ou escolha o concelho' : 'Escolha primeiro o distrito'}
         />
       </Field>
@@ -289,6 +307,7 @@ export function ComboBox({
   matchHint,
   listClassName,
   selectOnly,
+  invalid,
 }: {
   value: string
   onChange: (v: string) => void
@@ -302,6 +321,8 @@ export function ComboBox({
   matchHint?: boolean
   listClassName?: string
   /** Só escolher da lista, sem escrever (filtros). */ selectOnly?: boolean
+  /** Com erro: borda vermelha, como os outros campos. */
+  invalid?: boolean
 }) {
   const opts = useMemo(
     () => options.map((o) => (typeof o === 'string' ? { value: o, label: o, hint: undefined } : { ...o, label: o.label ?? o.value })),
@@ -346,6 +367,7 @@ export function ComboBox({
         aria-label={ariaLabel}
         aria-expanded={open}
         aria-autocomplete="list"
+        aria-invalid={invalid || undefined}
         autoComplete="off"
         className={cn('pr-9', selectOnly && 'cursor-pointer caret-transparent select-none')}
         disabled={disabled}

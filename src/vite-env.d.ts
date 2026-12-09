@@ -10,6 +10,8 @@ interface ImportMetaEnv {
   readonly VITE_KEYCLOAK_REALM?: string
   /** Cliente OIDC da web. O app (Capacitor) usa sempre o via-media-app. */
   readonly VITE_KEYCLOAK_CLIENT_ID?: string
+  /** Chave pública do site no Cloudflare Turnstile (anti-bot do cadastro). Sem ela, o cadastro não mostra o desafio. */
+  readonly VITE_TURNSTILE_SITE_KEY?: string
 }
 
 interface ImportMeta {

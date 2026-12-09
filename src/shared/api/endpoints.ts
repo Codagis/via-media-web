@@ -42,6 +42,8 @@ import type {
   ClientInput,
   CompanyDataInput,
   SignupInput,
+  CompanySignupInput,
+  CompanySignupResult,
   SignupType,
   DriverProfile,
   WhiteLabel,
@@ -214,7 +216,10 @@ export const endpoints = {
   myConversion: () => api.get<{ campaignTitle: string; until: string } | null>('/me/independent-conversion'),
   becomeIndependent: (body: Omit<BecomeIndependentInput, 'vehicle'> & { vehicle: VehicleInput | null }) =>
     api.post<{ scheduled: boolean; campaignTitle: string | null; until: string | null }>('/me/become-independent', body),
-  signup: (body: SignupInput) => api.post<CurrentUser>('/signup', body),
+  /** Cadastro público de agência, marca direta ou frota: conta `PENDING` e e-mail de ativação ao responsável. */
+  signup: (body: CompanySignupInput) => api.post<CompanySignupResult>('/signup', body),
+  /** Motorista independente (T-00.03, ainda só no modo de demonstração). */
+  signupIndependent: (body: SignupInput) => api.post<CurrentUser>('/signup', body),
   signupExample: (type: SignupType) => api.get<Omit<SignupInput, 'type' | 'directBrand' | 'password'>>(`/mock/signup-example${qs({ type })}`),
   myProfile: () => api.get<DriverProfile>('/me/profile'),
   updateMyProfile: (body: DriverProfile) => api.put<DriverProfile>('/me/profile', body),
@@ -363,7 +368,8 @@ export const endpoints = {
   payouts: () => api.get<PayoutRequest[]>('/payout-requests'),
   paymentProofs: () => api.get<PaymentProof[]>('/admin/payment-proofs'),
   attachBatchProof: (id: string, proofName: string) => api.post<PaymentBatch>(`/finance/batches/${id}/proof`, { proofName }),
-  trackSignup: (body: { id?: string; type: 'FLEET' | 'INDEPENDENT' | 'AGENCY'; step: 'STARTED' | 'ERROR' | 'DONE'; errorGroup?: string; orgId?: string }) =>
+  /** Funil do cadastro: sem `id` começa um registo; com `id`, regista o erro. A conclusão é feita pelo próprio cadastro (`trackId`). */
+  trackSignup: (body: { id?: string; type: 'FLEET' | 'INDEPENDENT' | 'AGENCY'; step?: 'STARTED' | 'ERROR'; errorGroup?: string }) =>
     api.post<{ id: string }>('/signup/track', body),
   allReceipts: () => api.get<PayoutRequest[]>('/admin/receipts'),
   payoutEligibility: () => api.get<PayoutEligibility[]>('/payout-requests/eligibility'),

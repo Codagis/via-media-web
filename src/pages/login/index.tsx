@@ -8,8 +8,14 @@ import { ICON, useLoginPage } from './container'
 import './style.css'
 
 export default function LoginPage() {
-  const { expired, personas, enter, reason, signIn, home } = useLoginPage()
+  const { expired, personas, enter, reason, signIn, checking, home } = useLoginPage()
   if (home) return <Navigate to={home} replace />
+  if (checking)
+    return (
+      <AuthShell narrow>
+        <Loading label="A validar sessão…" />
+      </AuthShell>
+    )
   return (
     <AuthShell>
       <Logo variant="horizontal" className="mb-8 h-9 w-auto lg:hidden" />
