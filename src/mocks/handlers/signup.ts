@@ -1,4 +1,16 @@
-import type { AccountInvite, AccountInviteInput, DriverProfile, OrgType, Organization, Role, SignupInput, SignupType, User } from '@/shared/api/types'
+import type {
+  AccountInvite,
+  AccountInviteInput,
+  CompanySignupInput,
+  CompanySignupResult,
+  DriverProfile,
+  OrgType,
+  Organization,
+  Role,
+  SignupInput,
+  SignupType,
+  User,
+} from '@/shared/api/types'
 import { DEFAULT_INSTALL_DEFAULTS, ROLE } from '@/shared/lib/format'
 import { audit, getDb, newId, notify, nowIso, nowMs, platformUsers, setSession } from '../db'
 import { accountInviteErrors, COMPANY_KIND, nifKey, type TakenAccounts } from '../domain/accounts'
@@ -11,7 +23,8 @@ import { isEmail, isPostalCode } from '@/shared/lib/fields'
 import { rolesFromPerms } from '@/shared/lib/teamAccess'
 import { teamRolesOf } from '../domain/team'
 import { cleanPerms } from './team'
-import { trackSignup } from '../domain/insights'
+import { signupTracksOf, trackSignup } from '../domain/insights'
+import { companySignupErrors, companySignupRequest } from '@/shared/lib/signup'
 import { applyPlan, DEFAULT_PLAN_ID, plansOf } from '../domain/plans'
 
 const ROLE_OF: Record<SignupType, Role> = {
@@ -101,6 +114,75 @@ function openInvite(token: string) {
   return i
 }
 
+/**
+ * Cadastro público de agência, marca direta ou frota (T-00.02), como na API: confere tudo e devolve os erros de
+ * campo de uma vez (400 no formato, 422 nas regras), cria a conta `PENDING` com o responsável, dá o funil como
+ * concluído e avisa a Via Media. Sem sessão: o responsável ativa a conta pelo e-mail.
+ */
+function companySignup(raw: Record<string, unknown>): CompanySignupResult {
+  const d = getDb()
+  const input = companySignupRequest({
+    type: raw.type as CompanySignupInput['type'],
+    directBrand: raw.directBrand === true,
+    companyName: String(raw.companyName ?? ''),
+    nif: String(raw.nif ?? ''),
+    companyEmail: String(raw.companyEmail ?? ''),
+    address: String(raw.address ?? ''),
+    postalCode: String(raw.postalCode ?? ''),
+    district: String(raw.district ?? ''),
+    municipality: String(raw.municipality ?? ''),
+    name: String(raw.name ?? ''),
+    email: String(raw.email ?? ''),
+    phone: String(raw.phone ?? ''),
+    planId: raw.planId ? String(raw.planId) : undefined,
+    acceptedTerms: raw.acceptedTerms === true,
+    trackId: raw.trackId ? String(raw.trackId) : undefined,
+  })
+  const format = companySignupErrors(input)
+  // Como na API: o formato (400) é conferido antes das regras de negócio (422: dígito de controlo, plano, marca direta).
+  const isRule = (k: string, v: string) => k === 'planId' || k === 'directBrand' || (k === 'nif' && v.startsWith('NIF inválido'))
+  const shape = Object.fromEntries(Object.entries(format).filter(([k, v]) => !isRule(k, v)))
+  if (Object.keys(shape).length) throw badRequest('Verifique os dados assinalados.', shape)
+  const errors: Record<string, string> = { ...format }
+  const orgType = COMPANY_TYPE[input.type]!
+  if (!errors.nif && d.orgs.some((o) => o.type === orgType && o.nif === input.nif)) errors.nif = 'Já existe uma conta deste tipo com este NIF.'
+  if (d.orgs.some((o) => o.email.toLowerCase() === input.companyEmail.toLowerCase())) errors.companyEmail = 'Já existe uma conta com este e-mail.'
+  if (d.users.some((u) => u.email.toLowerCase() === input.email.toLowerCase()))
+    errors.email = 'Já existe uma pessoa com este e-mail. Entre com ela ou recupere a senha.'
+  if (input.type === 'AGENCY' && input.planId && !plansOf(d).some((p) => p.id === input.planId && !p.archived))
+    errors.planId = 'Escolha um dos planos disponíveis.'
+  if (Object.keys(errors).length) throw new Problem(422, 'Regra de negócio não cumprida', 'Verifique os dados assinalados.', 'domain_rule_violation', errors)
+
+  const profile: DriverProfile = { name: input.name, email: input.email.toLowerCase(), phone: input.phone, nif: '' }
+  const { org: o, user } = createAccount(
+    input.type,
+    {
+      name: input.companyName,
+      nif: input.nif,
+      email: input.companyEmail,
+      address: input.address,
+      postalCode: input.postalCode,
+      approval: 'PENDING',
+      ibanRequest: null,
+      vatRegime: undefined,
+      directBrand: input.directBrand,
+    },
+    profile,
+    input.planId,
+  )
+  o.district = input.district
+  o.municipality = input.municipality
+  if (input.trackId) trackSignup({ id: input.trackId, type: input.type, step: 'DONE', orgId: o.id })
+  notify(
+    platformUsers('PLATFORM_ADMIN'),
+    'Conta para validar',
+    `${o.name} criou uma conta: ${o.directBrand ? 'marca com campanhas próprias' : ROLE[ROLE_OF[input.type]]}.`,
+    '/admin/accounts',
+  )
+  audit(user.name, 'signup', `user/${user.id}`, null, { type: input.type, orgId: o.id })
+  return { organizationId: o.id, approval: 'PENDING', activationEmail: user.email }
+}
+
 /** A mesma regra da API: pelo menos 10 caracteres, com letras e números. */
 function passwordProblem(v: unknown) {
   const p = typeof v === 'string' ? v : ''
@@ -165,6 +247,7 @@ export const signupHandlers = [
     ({ body }) => {
       const d = getDb()
       const type = body.type as SignupType
+      if (type === 'AGENCY' || type === 'FLEET') return companySignup(body)
       const role = ROLE_OF[type]
       if (!role) throw badRequest('Escolha o tipo de conta.')
       // O instalador entra sempre pela empresa de publicidade ou pela marca que trabalha com ele.
@@ -196,7 +279,6 @@ export const signupHandlers = [
         if (!['EXEMPT', 'NORMAL'].includes(body.vatRegime)) errors.vatRegime = 'Indique se está isento de IVA ou no regime normal.'
         Object.assign(errors, checkVehicle(body.vehicle ?? {}))
       }
-      if (type === 'AGENCY' && !plansOf(d).some((p) => p.id === body.planId && !p.archived)) errors.planId = 'Escolha um plano.'
       if (passwordProblem(body.password)) errors.password = passwordProblem(body.password)
       if (Object.keys(errors).length) throw badRequest('Verifique os dados do cadastro.', errors)
 
@@ -219,6 +301,7 @@ export const signupHandlers = [
       )
       user.demoPassword = String(body.password)
       if (type === 'INDEPENDENT') addVehicle(o.id, user, body.vehicle)
+      if (body.trackId && type === 'INDEPENDENT') trackSignup({ id: String(body.trackId), type, step: 'DONE', orgId: o.id })
       notify(
         platformUsers('PLATFORM_ADMIN'),
         'Conta para validar',
@@ -239,14 +322,16 @@ export const signupHandlers = [
     ({ body }) => {
       const type = body?.type
       if (!['FLEET', 'INDEPENDENT', 'AGENCY'].includes(type)) throw badRequest('Tipo inválido.')
-      const step = ['STARTED', 'ERROR', 'DONE'].includes(body?.step) ? body.step : 'STARTED'
-      const t = trackSignup({
-        id: body?.id ? String(body.id) : undefined,
-        type,
-        step,
-        errorGroup: body?.errorGroup ? String(body.errorGroup).slice(0, 60) : undefined,
-        orgId: body?.orgId ? String(body.orgId) : undefined,
-      })
+      // Como na API: a conclusão é feita pelo próprio cadastro, e um registo concluído não volta a erro.
+      if (body?.step === 'DONE')
+        throw new Problem(422, 'Regra de negócio não cumprida', 'A conclusão do registo é feita pelo próprio cadastro.', 'domain_rule_violation')
+      const step = body?.step === 'ERROR' ? 'ERROR' : 'STARTED'
+      const id = body?.id ? String(body.id) : undefined
+      const known = id ? signupTracksOf(getDb()).find((x) => x.id === id) : undefined
+      if (id && !known) throw new Problem(404, 'Não encontrado', 'Registo do cadastro não encontrado.', 'not_found')
+      if (known?.lastStep === 'DONE' && step === 'ERROR')
+        throw new Problem(422, 'Regra de negócio não cumprida', 'Mudança de estado inválida: de Concluído para Com erro.', 'domain_rule_violation')
+      const t = trackSignup({ id, type, step, errorGroup: body?.errorGroup ? String(body.errorGroup).slice(0, 80) : undefined })
       return { id: t.id }
     },
     { auth: false },

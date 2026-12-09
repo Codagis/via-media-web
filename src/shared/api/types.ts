@@ -489,6 +489,49 @@ export interface SignupInput extends DriverProfile {
   vehicle: VehicleInput
   /** Pelo menos 10 caracteres, com letras e números. */
   password: string
+  /** O id do funil (`POST /signup/track`), para o dar como concluído. */
+  trackId?: string
+}
+
+/** Tipos de conta do cadastro público de empresa (T-00.02). A marca direta é uma agência com `directBrand`. */
+export type CompanySignupType = 'AGENCY' | 'FLEET'
+
+/**
+ * Pedido de `POST /signup` (T-00.02): os dados da empresa e do responsável. A API nunca recebe a senha:
+ * o responsável define-a no link do e-mail de ativação. O IBAN e os documentos enviam-se depois de entrar.
+ */
+export interface CompanySignupInput {
+  type: CompanySignupType
+  /** Só na agência: marca com contrato direto, que lança as próprias campanhas. */
+  directBrand: boolean
+  companyName: string
+  nif: string
+  companyEmail: string
+  address: string
+  /** Formato 1234-567. */
+  postalCode: string
+  district: string
+  municipality: string
+  /** Nome, e-mail (o login) e telefone do responsável. */
+  name: string
+  email: string
+  phone: string
+  /** Só na agência (e na marca direta): o plano escolhido. */
+  planId?: string
+  /** Termos de uso e política de privacidade: a API grava a versão em vigor e a data e hora. */
+  acceptedTerms: boolean
+  /** O id do funil (`POST /signup/track`), para o dar como concluído. */
+  trackId?: string
+  /** Token do anti-bot (Cloudflare Turnstile), quando está ligado. */
+  captchaToken?: string
+}
+
+/** Resposta 201 de `POST /signup`: a conta fica à espera da validação da Via Media. */
+export interface CompanySignupResult {
+  organizationId: string
+  approval: 'PENDING'
+  /** E-mail para onde seguiu o link de ativação (confirmar o e-mail e definir a senha). */
+  activationEmail: string
 }
 
 /** Contas que a administração cria: a equipa da Via Media e as empresas fechadas pelo comercial. */
