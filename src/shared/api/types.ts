@@ -172,11 +172,17 @@ export interface DriverProfile {
   vatRegime?: VatRegime
 }
 
-/** Motorista de frota pelo link: com carro próprio, envia também o IBAN e o comprovativo, que a frota valida. */
-export interface FleetDriverSignup extends DriverProfile {
+/**
+ * Motorista de frota pelo link (`POST /invitations/{token}/accept`): com carro próprio, envia também o IBAN, que a
+ * frota valida. O comprovativo do IBAN envia-se depois de entrar.
+ */
+export interface FleetDriverSignup {
+  name: string
+  email: string
+  phone: string
   ownCar: boolean
-  iban: string
-  ibanProofName: string
+  /** Só com `ownCar`. */
+  iban?: string
 }
 
 /** Motorista de frota que passou a ter carro próprio ou abriu empresa. */
@@ -564,15 +570,28 @@ export interface AccountInvite extends AccountInviteInput {
   createdAt: string
 }
 
-/** O que a pessoa completa ao ativar: o e-mail fica o do convite. */
+/**
+ * O que a pessoa completa ao ativar (`POST /account-invites/{token}/accept`): o e-mail, o NIF e o nome da empresa
+ * vêm do convite. Na equipa da Via Media (`TEAM`) só vão o nome e o telefone.
+ */
 export interface AccountActivationInput {
   name: string
   phone: string
-  companyEmail: string
-  address: string
-  postalCode: string
-  /** Pelo menos 10 caracteres, com letras e números. */
-  password: string
+  companyEmail?: string
+  address?: string
+  postalCode?: string
+  district?: string
+  municipality?: string
+}
+
+/**
+ * Resposta 201 de aceitar um convite (frota ou ativação de conta): não abre sessão. A pessoa define a senha pelo
+ * link enviado para `activationEmail` e só depois entra.
+ */
+export interface InvitationAcceptResult {
+  organizationId: string
+  approval: 'APPROVED'
+  activationEmail: string
 }
 
 export type DocumentKind = 'CERTIFICADO_MATRICULA' | 'CARTAO_CIDADAO' | 'CERTIDAO_PERMANENTE' | 'ID_GERENTE'

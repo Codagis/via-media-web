@@ -1,20 +1,29 @@
-import { PasswordInput } from '@/components/auth/accountForms'
+import { ActivationEmailSent } from '@/components/auth/ActivationEmailSent'
 import { ApiError } from '@/shared/api/client'
 import { ACCOUNT_KIND, ROLE } from '@/shared/lib/format'
-import { PhoneField, PostalCodeField } from '@/shared/ui/inputs'
+import { DistrictMunicipalityFields, PhoneField, PostalCodeField } from '@/shared/ui/inputs'
 import { Button, Card, Field, Input, Loading, Logo, Notice } from '@/shared/ui/kit'
 import { Link } from 'react-router'
 import { useActivatePage } from './container'
 import './style.css'
 
 export default function ActivatePage() {
-  const { invite, errors, setErrors, i, data, put, set, activate } = useActivatePage()
+  const { invite, errors, setErrors, i, data, put, set, place, activate, done } = useActivatePage()
   return (
     <div className="grid min-h-screen place-items-center p-4 sm:p-6">
       <Card className="w-full max-w-xl p-6 sm:p-8">
         <Logo className="mb-6 h-9 w-auto" />
-        {invite.isLoading && <Loading />}
-        {invite.error && (
+        {done && (
+          <ActivationEmailSent email={done.activationEmail} title="Conta ativada: confirme o seu e-mail">
+            {i && i.kind !== 'TEAM' && i.kind !== 'INSTALLER' && (
+              <Notice tone="blue" className="mt-4">
+                A conta já está aprovada. Depois de entrar, envie o IBAN e os documentos da empresa.
+              </Notice>
+            )}
+          </ActivationEmailSent>
+        )}
+        {!done && invite.isLoading && <Loading />}
+        {!done && invite.error && (
           <Notice tone="amber" title="Link indisponível">
             {invite.error instanceof ApiError ? invite.error.message : 'Não foi possível abrir este link.'}{' '}
             <Link to="/login" className="font-semibold underline">
@@ -22,7 +31,7 @@ export default function ActivatePage() {
             </Link>
           </Notice>
         )}
-        {i && (
+        {!done && i && (
           <>
             <h1 className="text-xl font-bold">{i.kind === 'TEAM' ? 'Ativar a conta na Via Media' : `Ativar a conta de ${i.companyName}`}</h1>
             <p className="mt-1 mb-5 text-sm text-muted">
@@ -51,11 +60,11 @@ export default function ActivatePage() {
                     </Field>
                     <PostalCodeField label="Código postal" value={data.postalCode} onChange={put('postalCode')} error={errors.postalCode} required />
                   </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <DistrictMunicipalityFields district={data.district} municipality={data.municipality} onChange={place} errors={errors} required />
+                  </div>
                 </>
               )}
-              <Field label="Senha" hint="Pelo menos 10 caracteres, com letras e números." error={errors.password} required>
-                <PasswordInput value={data.password} onChange={put('password')} autoComplete="new-password" />
-              </Field>
             </div>
             <Button
               block
@@ -63,7 +72,7 @@ export default function ActivatePage() {
               loading={activate.isPending}
               onClick={() => activate.mutate(undefined, { onError: (e) => setErrors(e instanceof ApiError ? e.fieldErrors : {}) })}
             >
-              Ativar conta e entrar
+              Ativar conta
             </Button>
           </>
         )}
