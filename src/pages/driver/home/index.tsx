@@ -1,11 +1,90 @@
 import { ParticipationCard, ParticipationTimeline } from '@/components/common/participation'
 import { deviceNow } from '@/shared/lib/clock'
 import { acceptsParticipants, campaignName, categoryNames, date, money, num } from '@/shared/lib/format'
-import { Badge, BrandLogo, Button, Card, cn, Empty, Loading, Modal, Notice } from '@/shared/ui/kit'
+import { DocumentSides } from '@/shared/ui/inputs'
+import { Badge, BrandLogo, Button, Card, cn, Empty, FileField, Loading, Modal, Notice } from '@/shared/ui/kit'
 import { Banknote, Car, ChevronRight, FileUp, Megaphone, Radio, TriangleAlert } from 'lucide-react'
 import { Link } from 'react-router'
-import { TERMINAL, useDriverHome, useFleetRepasseLine, useInvitesPrompt, useNextPaymentCard } from './container'
+import { type RegistrationStep, TERMINAL, useCompleteRegistration, useDriverHome, useFleetRepasseLine, useInvitesPrompt, useNextPaymentCard } from './container'
 import './style.css'
+
+const STEP: Record<RegistrationStep, { title: string; text: string }> = {
+  iban: { title: 'Comprovativo do IBAN', text: 'Um documento do banco com o seu nome e o IBAN que indicou no cadastro.' },
+  citizen: { title: 'Cartão de Cidadão', text: 'A frente e o verso do seu Cartão de Cidadão.' },
+  vehicle: { title: 'Certificado de matrícula', text: 'A frente e o verso do certificado do carro do cadastro.' },
+}
+
+/** Motorista independente com a conta por validar: o que falta enviar depois do cadastro (T-00.03). */
+function CompleteRegistration() {
+  const { show, steps, done, files, setFiles, errors, send, sending, vehicle } = useCompleteRegistration()
+  if (!show) return null
+  const set = (k: keyof typeof files) => (name: string) => setFiles((x) => ({ ...x, [k]: name }))
+  return (
+    <Card className="p-5">
+      <div className="flex items-start gap-3">
+        <span className="grid size-10 shrink-0 place-items-center rounded-full bg-warn text-white">
+          <FileUp className="size-5" />
+        </span>
+        <div>
+          <h2 className="text-[15px] font-bold text-navy">Complete o seu registo</h2>
+          <p className="mt-0.5 text-[13px] text-graphite">
+            Envie estes documentos para a Via Media validar a conta, o IBAN e o veículo. Até lá, ainda não recebe campanhas.
+          </p>
+        </div>
+      </div>
+      <ol className="mt-4 space-y-3">
+        {steps.map((step) => {
+          const ok = done.includes(step)
+          return (
+            <li key={step} className="rounded-[12px] border border-line p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-navy">
+                    {STEP[step].title}
+                    {step === 'vehicle' && vehicle ? ` · ${vehicle.plate}` : ''}
+                  </p>
+                  <p className="text-[12px] text-muted">{STEP[step].text}</p>
+                </div>
+                {ok && <Badge tone="green">Enviado</Badge>}
+              </div>
+              {!ok && (
+                <div className="mt-3 space-y-3">
+                  {step === 'iban' && <FileField label="Comprovativo bancário" value={files.iban} onChange={set('iban')} required />}
+                  {step === 'citizen' && (
+                    <DocumentSides
+                      label="Cartão de Cidadão"
+                      front={files.citizenFront}
+                      back={files.citizenBack}
+                      onChange={(citizenFront, citizenBack) => setFiles((x) => ({ ...x, citizenFront, citizenBack }))}
+                      required
+                    />
+                  )}
+                  {step === 'vehicle' && (
+                    <DocumentSides
+                      label="Certificado de matrícula"
+                      front={files.vehicleFront}
+                      back={files.vehicleBack}
+                      onChange={(vehicleFront, vehicleBack) => setFiles((x) => ({ ...x, vehicleFront, vehicleBack }))}
+                      required
+                    />
+                  )}
+                  {errors[step] && (
+                    <p role="alert" className="text-[12px] font-medium text-bad">
+                      {errors[step]}
+                    </p>
+                  )}
+                  <Button size="sm" loading={sending === step} disabled={!!sending && sending !== step} onClick={() => send(step)}>
+                    Enviar
+                  </Button>
+                </div>
+              )}
+            </li>
+          )
+        })}
+      </ol>
+    </Card>
+  )
+}
 
 function NextPaymentCard() {
   const { ready, e } = useNextPaymentCard()
@@ -118,6 +197,7 @@ export default function DriverHome() {
   return (
     <div className="space-y-4">
       <InvitesPrompt />
+      <CompleteRegistration />
       {vehicle ? (
         <Card className="flex items-center gap-3 p-4">
           <div className="grid size-11 place-items-center rounded-xl bg-electric-50 text-electric">

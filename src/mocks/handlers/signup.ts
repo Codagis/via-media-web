@@ -3,7 +3,12 @@ import type {
   AccountInviteInput,
   CompanySignupInput,
   CompanySignupResult,
+  DocumentSubmission,
   DriverProfile,
+  IndependentSignupResult,
+  SubmittedDocument,
+  Vehicle,
+  VatRegime,
   OrgType,
   Organization,
   Role,
@@ -15,7 +20,7 @@ import { DEFAULT_INSTALL_DEFAULTS, ROLE } from '@/shared/lib/format'
 import { audit, getDb, newId, notify, nowIso, nowMs, platformUsers, setSession } from '../db'
 import { accountInviteErrors, COMPANY_KIND, nifKey, type TakenAccounts } from '../domain/accounts'
 import { isValidIban, isValidNif, makeNif, makePtIban } from '../domain/fiscal'
-import { addVehicle, checkVehicle } from './fleet'
+import { addVehicle, BODY_TYPES, catalogBrands, checkVehicle, verifyDocument } from './fleet'
 import { checkProfile, toCurrentUser } from './identity'
 import { badRequest, conflict, find, forbidden, Problem, requireRoles, route } from './http'
 import { agencyPlan, planHas } from '../domain/plans'
@@ -24,7 +29,9 @@ import { rolesFromPerms } from '@/shared/lib/teamAccess'
 import { teamRolesOf } from '../domain/team'
 import { cleanPerms } from './team'
 import { signupTracksOf, trackSignup } from '../domain/insights'
-import { companySignupErrors, companySignupRequest } from '@/shared/lib/signup'
+import { companySignupErrors, companySignupRequest, independentSignupErrors, independentSignupRequest } from '@/shared/lib/signup'
+import { carCategories, catalogEntry } from '@/shared/lib/vehicleList'
+import { uploadNameFor } from '@/shared/lib/fileStore'
 import { applyPlan, DEFAULT_PLAN_ID, plansOf } from '../domain/plans'
 
 const ROLE_OF: Record<SignupType, Role> = {
@@ -181,6 +188,113 @@ function companySignup(raw: Record<string, unknown>): CompanySignupResult {
   )
   audit(user.name, 'signup', `user/${user.id}`, null, { type: input.type, orgId: o.id })
   return { organizationId: o.id, approval: 'PENDING', activationEmail: user.email }
+}
+
+/**
+ * Cadastro do motorista independente (T-00.03), como na API: 400 no formato, 422 nas regras (todos os campos de uma
+ * vez), a conta `INDEPENDENT` `PENDING` com o motorista, o IBAN pendente sem comprovativo, o veículo `PENDING_DOCS`
+ * com as categorias da lista e, com um carro fora da lista, o pedido de inclusão. Sem sessão nem ficheiros.
+ */
+function independentSignup(raw: Record<string, unknown>): IndependentSignupResult {
+  const d = getDb()
+  const v = (raw.vehicle ?? {}) as Record<string, unknown>
+  const list = catalogBrands()
+  const input = independentSignupRequest(
+    {
+      name: String(raw.name ?? ''),
+      email: String(raw.email ?? ''),
+      phone: String(raw.phone ?? ''),
+      nif: String(raw.nif ?? ''),
+      vatRegime: raw.vatRegime as VatRegime,
+      iban: String(raw.iban ?? ''),
+      vehicle: {
+        plate: String(v.plate ?? ''),
+        brand: String(v.brand ?? ''),
+        model: String(v.model ?? ''),
+        manufactureYear: Number(v.manufactureYear ?? 0),
+        bodyType: String(v.bodyType ?? ''),
+        district: String(v.district ?? ''),
+        municipality: String(v.municipality ?? ''),
+        habitualZone: v.habitualZone ? String(v.habitualZone) : undefined,
+        modelRequestNote: v.modelRequestNote ? String(v.modelRequestNote) : undefined,
+      },
+      acceptedTerms: raw.acceptedTerms === true,
+      trackId: raw.trackId ? String(raw.trackId) : undefined,
+    },
+    false,
+  )
+  const errors = independentSignupErrors(input)
+  const isRule = (k: string, m: string) =>
+    ['vehicle.manufactureYear'].includes(k) || (k === 'nif' && !m.startsWith('Indique o NIF') && !m.startsWith('O NIF tem')) || /inválid/.test(m)
+  const shape = Object.fromEntries(Object.entries(errors).filter(([k, m]) => !isRule(k, m)))
+  if (Object.keys(shape).length) throw badRequest('Verifique os dados assinalados.', shape)
+  const plate = input.vehicle.plate.replace(/[\s-]/g, '').replace(/^(..)(..)(..)$/, '$1-$2-$3')
+  if (!errors.email && d.users.some((u) => u.email.toLowerCase() === input.email.toLowerCase()))
+    errors.email = 'Já existe uma pessoa com este e-mail. Entre com ela ou recupere a senha.'
+  if (!errors.nif && d.orgs.some((o) => o.type === 'INDEPENDENT' && o.nif === input.nif))
+    errors.nif = 'Já existe um motorista independente com este NIF. Entre com a sua conta.'
+  if (!errors['vehicle.plate'] && d.vehicles.some((x) => x.plate === plate)) errors['vehicle.plate'] = 'Esta matrícula já está registada na Via Media.'
+  if (!BODY_TYPES.some((b) => b.code === input.vehicle.bodyType)) errors['vehicle.bodyType'] = 'Escolha o tipo de carroçaria.'
+  if (Object.keys(errors).length) throw new Problem(422, 'Regra de negócio não cumprida', 'Verifique os dados assinalados.', 'domain_rule_violation', errors)
+
+  const profile: DriverProfile = { name: input.name, email: input.email.toLowerCase(), phone: input.phone, nif: input.nif }
+  const { org: o, user } = createAccount(
+    'INDEPENDENT',
+    {
+      name: input.name,
+      nif: input.nif,
+      email: input.email,
+      address: '',
+      approval: 'PENDING',
+      // O IBAN fica pendente e à espera do comprovativo, que se envia depois de entrar.
+      ibanRequest: { iban: input.iban.replace(/\s+/g, '').toUpperCase(), proofName: '', requestedAt: nowIso(), status: 'PENDING' },
+      vatRegime: input.vatRegime,
+      directBrand: false,
+    },
+    profile,
+  )
+  const entry = catalogEntry(list, input.vehicle.brand, input.vehicle.model)
+  const brand = list.find((b) => b.brand.toLowerCase() === input.vehicle.brand.toLowerCase())?.brand ?? input.vehicle.brand
+  const vehicle: Vehicle = {
+    id: newId(),
+    ownerOrgId: o.id,
+    plate,
+    brand,
+    model: entry?.model ?? input.vehicle.model,
+    year: input.vehicle.manufactureYear,
+    bodyType: BODY_TYPES.find((b) => b.code === input.vehicle.bodyType)!.label,
+    categories: carCategories(entry, input.vehicle.manufactureYear),
+    district: input.vehicle.district,
+    municipality: input.vehicle.municipality,
+    status: 'PENDING_DOCS',
+    driverId: user.id,
+    driverName: user.name,
+    createdAt: nowIso(),
+    version: 0,
+  }
+  d.vehicles.push(vehicle)
+  let modelRequestId: string | null = null
+  if (!entry) {
+    modelRequestId = newId()
+    d.vehicleRequests.push({
+      id: modelRequestId,
+      orgId: o.id,
+      orgName: o.name,
+      requestedBy: user.name,
+      brand,
+      model: input.vehicle.model,
+      year: null,
+      note: input.vehicle.modelRequestNote ?? '',
+      status: 'PENDING',
+      categories: [],
+      createdAt: nowIso(),
+    })
+    notify(platformUsers('PLATFORM_ADMIN'), 'Carro fora da lista', `${o.name} pediu a inclusão de um ${brand} ${input.vehicle.model}.`, '/admin/vehicles')
+  }
+  if (input.trackId) trackSignup({ id: input.trackId, type: 'INDEPENDENT', step: 'DONE', orgId: o.id })
+  notify(platformUsers('PLATFORM_ADMIN'), 'Conta para validar', `${o.name} criou uma conta: ${ROLE.INDEPENDENT_DRIVER}.`, '/admin/accounts')
+  audit(user.name, 'signup', `user/${user.id}`, null, { type: 'INDEPENDENT', orgId: o.id })
+  return { organizationId: o.id, approval: 'PENDING', activationEmail: user.email, vehicleId: vehicle.id, modelRequestId }
 }
 
 /** A mesma regra da API: pelo menos 10 caracteres, com letras e números. */
@@ -547,5 +661,61 @@ export const signupHandlers = [
     d.accountInvites.push(invite)
     audit(user.name, 'installer.invite', `account_invite/${invite.id}`, null, { companyName: input.companyName, nif })
     return { linked: null, invite }
+  }),
+
+  route.post('/signup/independent', ({ body }) => independentSignup(body), { auth: false }),
+
+  /** Independente, depois de entrar: o comprovativo bancário do IBAN que ficou pendente no cadastro. */
+  route.post('/organizations/current/iban-proof', ({ user, body }) => {
+    requireRoles(user, 'INDEPENDENT_DRIVER')
+    const fileId = String(body.fileId ?? '')
+    if (!fileId) throw badRequest('Verifique os dados assinalados.', { fileId: 'Envie o comprovativo bancário.' })
+    const o = getDb().orgs.find((x) => x.id === user.orgId)!
+    if (!o.ibanRequest || o.ibanRequest.status !== 'PENDING' || o.ibanRequest.proofName) throw conflict('Não há nenhum IBAN à espera do comprovativo.')
+    o.ibanRequest.proofName = uploadNameFor(fileId) ?? 'comprovativo_bancario.pdf'
+    audit(user.name, 'iban.proof', `organization/${o.id}`, null, { fileId })
+    return null
+  }),
+
+  /** Independente, depois de entrar: Cartão de Cidadão ou certificado de matrícula, com a frente e o verso. */
+  route.post('/documents', ({ user, body }): SubmittedDocument => {
+    requireRoles(user, 'INDEPENDENT_DRIVER', 'FLEET_MANAGER')
+    const b = body as Partial<DocumentSubmission> & { vehicleId?: string }
+    const errors: Record<string, string> = {}
+    if (!b.kind) errors.kind = 'Indique o tipo de documento.'
+    if (!b.frontFileId) errors.frontFileId = 'Envie a frente do documento.'
+    if (!b.backFileId) errors.backFileId = 'Envie o verso do documento.'
+    if (Object.keys(errors).length) throw badRequest('Verifique os dados assinalados.', errors)
+    if (b.frontFileId === b.backFileId)
+      throw new Problem(422, 'Regra de negócio não cumprida', 'Verifique os dados assinalados.', 'domain_rule_violation', {
+        backFileId: 'A frente e o verso têm de ser ficheiros diferentes.',
+      })
+    const d = getDb()
+    const citizen = b.kind === 'CITIZEN_CARD'
+    if (citizen && !user.roles.includes('INDEPENDENT_DRIVER'))
+      throw new Problem(422, 'Regra de negócio não cumprida', 'Verifique os dados assinalados.', 'domain_rule_violation', {
+        kind: 'O Cartão de Cidadão é enviado pelo próprio motorista independente.',
+      })
+    const vehicle = citizen ? null : d.vehicles.find((x) => x.id === b.vehicleId && x.ownerOrgId === user.orgId)
+    if (!citizen && !vehicle) throw new Problem(404, 'Não encontrado', 'Veículo não encontrado.', 'not_found')
+    const id = newId()
+    d.documents.push({
+      id,
+      ownerType: citizen ? 'USER' : 'VEHICLE',
+      ownerId: citizen ? user.id : vehicle!.id,
+      ownerLabel: citizen ? user.name : vehicle!.plate,
+      orgId: user.orgId,
+      kind: citizen ? 'CARTAO_CIDADAO' : 'CERTIFICADO_MATRICULA',
+      fileName: uploadNameFor(b.frontFileId!) ?? 'frente.jpg',
+      backFileName: uploadNameFor(b.backFileId!) ?? 'verso.jpg',
+      fileId: b.frontFileId!,
+      backFileId: b.backFileId!,
+      status: 'UPLOADED',
+      check: null,
+      uploadedAt: nowIso(),
+    })
+    verifyDocument(id)
+    audit(user.name, 'document.submit', `document/${id}`, null, { kind: b.kind })
+    return { id, kind: b.kind!, ownerType: citizen ? 'USER' : 'VEHICLE', ownerId: citizen ? user.id : vehicle!.id, status: 'UPLOADED' }
   }),
 ]
