@@ -1,4 +1,5 @@
 import { AccountAlertBanner } from '@/components/account/AccountAlerts'
+import { AccountNotice } from '@/components/account/AccountNotice'
 import { API_MODE } from '@/shared/api/client'
 import { endpoints, qk } from '@/shared/api/endpoints'
 import { logout as oidcLogout } from '@/shared/auth/oidc'
@@ -6,7 +7,7 @@ import { useMe } from '@/shared/auth/session'
 import { useClock, useNow } from '@/shared/lib/clock'
 import { dateTime, relative, ROLE } from '@/shared/lib/format'
 import { toast, confirmAction } from '@/shared/ui/feedback'
-import { cn, Logo, Notice } from '@/shared/ui/kit'
+import { cn, Logo } from '@/shared/ui/kit'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bell, Clock, FastForward, LogOut, Menu, RotateCcw, Undo2, Users, X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
@@ -258,23 +259,6 @@ export function DemoPanel() {
         </button>
       )}
     </div>
-  )
-}
-
-export function AccountNotice() {
-  const { data: me } = useMe()
-  if (!me || me.approval === 'APPROVED') return null
-  // Motorista cadastrado pela frota e instalador não dependem da ativação da Via Media (reunião de 09/11):
-  // quem trata deles é o gestor da frota ou quem os cadastrou. A validação da frota é assunto do gestor.
-  if (me.roles.includes('FLEET_DRIVER') || me.roles.includes('INSTALLER')) return null
-  return me.approval === 'PENDING' ? (
-    <Notice tone="amber" className="mb-4" title="Conta a aguardar validação">
-      A administração da Via Media confere os seus dados e documentos antes de ativar a conta. Até lá, as campanhas não ficam disponíveis.
-    </Notice>
-  ) : (
-    <Notice tone="red" className="mb-4" title="Conta recusada">
-      A Via Media não validou esta conta. Fale connosco para saber o motivo.
-    </Notice>
   )
 }
 

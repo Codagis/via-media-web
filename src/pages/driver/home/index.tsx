@@ -1,24 +1,39 @@
 import { ParticipationCard, ParticipationTimeline } from '@/components/common/participation'
+import { requirementKey } from '@/shared/lib/accountStatus'
 import { deviceNow } from '@/shared/lib/clock'
 import { acceptsParticipants, campaignName, categoryNames, date, money, num } from '@/shared/lib/format'
 import { DocumentSides } from '@/shared/ui/inputs'
-import { Badge, BrandLogo, Button, Card, cn, Empty, FileField, Loading, Modal, Notice } from '@/shared/ui/kit'
-import { Banknote, Car, ChevronRight, FileUp, Megaphone, Radio, TriangleAlert } from 'lucide-react'
+import { Badge, BrandLogo, Button, Card, cn, Empty, ErrorBox, FileField, Loading, Modal, Notice } from '@/shared/ui/kit'
+import { Banknote, Car, ChevronRight, FileCheck2, FileUp, Megaphone, Radio, TriangleAlert } from 'lucide-react'
 import { Link } from 'react-router'
-import { type RegistrationStep, TERMINAL, useCompleteRegistration, useDriverHome, useFleetRepasseLine, useInvitesPrompt, useNextPaymentCard } from './container'
+import { TERMINAL, useCompleteRegistration, useDriverHome, useFleetRepasseLine, useInvitesPrompt, useNextPaymentCard } from './container'
 import './style.css'
 
-const STEP: Record<RegistrationStep, { title: string; text: string }> = {
-  iban: { title: 'Comprovativo do IBAN', text: 'Um documento do banco com o seu nome e o IBAN que indicou no cadastro.' },
-  citizen: { title: 'Cartão de Cidadão', text: 'A frente e o verso do seu Cartão de Cidadão.' },
-  vehicle: { title: 'Certificado de matrícula', text: 'A frente e o verso do certificado do carro do cadastro.' },
-}
-
-/** Motorista independente com a conta por validar: o que falta enviar depois do cadastro (T-00.03). */
+/** Motorista independente com a conta por validar: o que falta enviar depois do cadastro (T-00.03, T-00.05). */
 function CompleteRegistration() {
-  const { show, steps, done, files, setFiles, errors, send, sending, vehicle } = useCompleteRegistration()
+  const { show, status, approval, steps, filesOf, setStepFiles, errors, send, sending } = useCompleteRegistration()
   if (!show) return null
-  const set = (k: keyof typeof files) => (name: string) => setFiles((x) => ({ ...x, [k]: name }))
+  if (status.isLoading)
+    return (
+      <Card>
+        <Loading label="A ver o que falta enviar…" />
+      </Card>
+    )
+  if (status.isError)
+    return (
+      <Card className="space-y-3 p-5">
+        <ErrorBox error={status.error} />
+        <Button size="sm" variant="secondary" onClick={() => void status.refetch()}>
+          Tentar de novo
+        </Button>
+      </Card>
+    )
+  if (!steps.length)
+    return approval === 'PENDING' ? (
+      <Notice tone="blue" icon={<FileCheck2 className="size-4" />} title="Documentos enviados">
+        A Via Media está a validar a sua conta. Avisamos quando estiver ativa.
+      </Notice>
+    ) : null
   return (
     <Card className="p-5">
       <div className="flex items-start gap-3">
@@ -33,51 +48,41 @@ function CompleteRegistration() {
         </div>
       </div>
       <ol className="mt-4 space-y-3">
-        {steps.map((step) => {
-          const ok = done.includes(step)
+        {steps.map((r) => {
+          const key = requirementKey(r)
+          const f = filesOf(r)
           return (
-            <li key={step} className="rounded-[12px] border border-line p-4">
+            <li key={key} className="rounded-[12px] border border-line p-4">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="text-sm font-semibold text-navy">
-                    {STEP[step].title}
-                    {step === 'vehicle' && vehicle ? ` · ${vehicle.plate}` : ''}
+                    {r.label}
+                    {r.plate ? ` · ${r.plate}` : ''}
                   </p>
-                  <p className="text-[12px] text-muted">{STEP[step].text}</p>
+                  <p className="text-[12px] text-muted">{r.description}</p>
                 </div>
-                {ok && <Badge tone="green">Enviado</Badge>}
+                {r.rejectionNote && <Badge tone="red">Recusado</Badge>}
               </div>
-              {!ok && (
-                <div className="mt-3 space-y-3">
-                  {step === 'iban' && <FileField label="Comprovativo bancário" value={files.iban} onChange={set('iban')} required />}
-                  {step === 'citizen' && (
-                    <DocumentSides
-                      label="Cartão de Cidadão"
-                      front={files.citizenFront}
-                      back={files.citizenBack}
-                      onChange={(citizenFront, citizenBack) => setFiles((x) => ({ ...x, citizenFront, citizenBack }))}
-                      required
-                    />
-                  )}
-                  {step === 'vehicle' && (
-                    <DocumentSides
-                      label="Certificado de matrícula"
-                      front={files.vehicleFront}
-                      back={files.vehicleBack}
-                      onChange={(vehicleFront, vehicleBack) => setFiles((x) => ({ ...x, vehicleFront, vehicleBack }))}
-                      required
-                    />
-                  )}
-                  {errors[step] && (
-                    <p role="alert" className="text-[12px] font-medium text-bad">
-                      {errors[step]}
-                    </p>
-                  )}
-                  <Button size="sm" loading={sending === step} disabled={!!sending && sending !== step} onClick={() => send(step)}>
-                    Enviar
-                  </Button>
-                </div>
+              {r.rejectionNote && (
+                <Notice tone="red" className="mt-3" title="A Via Media recusou o último envio">
+                  {r.rejectionNote} Envie de novo.
+                </Notice>
               )}
+              <div className="mt-3 space-y-3">
+                {r.code === 'IBAN_PROOF' ? (
+                  <FileField label="Comprovativo bancário" value={f.front} onChange={(name) => setStepFiles(r, name)} required />
+                ) : (
+                  <DocumentSides label={r.label} front={f.front} back={f.back} onChange={(front, back) => setStepFiles(r, front, back)} required />
+                )}
+                {errors[key] && (
+                  <p role="alert" className="text-[12px] font-medium text-bad">
+                    {errors[key]}
+                  </p>
+                )}
+                <Button size="sm" loading={sending === key} disabled={!!sending && sending !== key} onClick={() => send(r)}>
+                  Enviar
+                </Button>
+              </div>
             </li>
           )
         })}

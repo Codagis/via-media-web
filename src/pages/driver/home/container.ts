@@ -1,11 +1,12 @@
 import { useIndependent, useMonthly } from '@/components/driver/area'
 import { endpoints, qk } from '@/shared/api/endpoints'
-import type { CampaignInvite, FleetInvite } from '@/shared/api/types'
+import type { AccountRequirement, AccountRequirementCode, CampaignInvite, FleetInvite } from '@/shared/api/types'
 import { useMe } from '@/shared/auth/session'
 import { toast, useAction } from '@/shared/ui/feedback'
 import { ApiError } from '@/shared/api/client'
 import { errorMessage } from '@/shared/api/errors'
 import { uploadIdFor } from '@/shared/lib/fileStore'
+import { registrationSteps, requirementKey, showsRegistration } from '@/shared/lib/accountStatus'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
@@ -86,85 +87,71 @@ export function useFleetRepasseLine({
   return { r }
 }
 
-/** O que o motorista independente já enviou em «Complete o seu registo» (a API ainda não diz o que falta). */
-export type RegistrationStep = 'iban' | 'citizen' | 'vehicle'
-
-const stepsKey = (userId: string) => `via-media.registo.${userId}`
-
-function savedSteps(userId: string): RegistrationStep[] {
-  try {
-    return JSON.parse(localStorage.getItem(stepsKey(userId)) ?? '[]') as RegistrationStep[]
-  } catch {
-    return []
-  }
-}
+type StepFiles = { front: string; back: string }
 
 /**
- * «Complete o seu registo» (T-00.03): depois de entrar, o motorista independente com a conta por validar envia o
- * comprovativo do IBAN, o Cartão de Cidadão e o certificado de matrícula do veículo do cadastro. Cada ficheiro sobe
- * para o storage no campo (uploadFile) e aqui só segue o `fileId`.
+ * «Complete o seu registo» (T-00.03, T-00.05): o motorista independente com a conta por validar envia o comprovativo do
+ * IBAN, o Cartão de Cidadão e o certificado de matrícula de cada veículo. O que falta vem sempre da API
+ * (`GET /me/account-status`), por isso um passo enviado noutro aparelho já não aparece e um envio recusado volta com o
+ * motivo. Cada ficheiro sobe para o storage no campo (uploadFile) e aqui só segue o `fileId`.
  */
 export function useCompleteRegistration() {
   const qc = useQueryClient()
   const { data: me } = useMe()
-  const show = !!me && me.roles.includes('INDEPENDENT_DRIVER') && me.approval === 'PENDING'
-  const vehicles = useQuery({ queryKey: qk.vehicles, queryFn: endpoints.vehicles, enabled: show, retry: false })
-  /** O veículo do cadastro, à espera do certificado. Sem a lista dos veículos na API, este passo não aparece. */
-  const vehicle = vehicles.data?.find((v) => v.status === 'PENDING_DOCS') ?? null
-  const [done, setDone] = useState<RegistrationStep[]>(() => (me ? savedSteps(me.id) : []))
-  const [files, setFiles] = useState({ iban: '', citizenFront: '', citizenBack: '', vehicleFront: '', vehicleBack: '' })
-  const [errors, setErrors] = useState<Partial<Record<RegistrationStep, string>>>({})
-  const finish = (step: RegistrationStep) => {
-    const next = [...new Set([...done, step])]
-    setDone(next)
-    setErrors(({ [step]: _, ...rest }) => rest)
-    try {
-      if (me) localStorage.setItem(stepsKey(me.id), JSON.stringify(next))
-    } catch {
-      /* sem armazenamento: o passo volta a aparecer na próxima visita */
-    }
+  const show = showsRegistration(me)
+  const status = useQuery({ queryKey: qk.accountStatus, queryFn: endpoints.accountStatus, enabled: show })
+  const steps = registrationSteps(status.data?.pending ?? [])
+  const [files, setFiles] = useState<Record<string, StepFiles>>({})
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const filesOf = (r: AccountRequirement): StepFiles => files[requirementKey(r)] ?? { front: '', back: '' }
+  const setStepFiles = (r: AccountRequirement, front: string, back = '') => setFiles((x) => ({ ...x, [requirementKey(r)]: { front, back } }))
+  const clear = (key: string) => {
+    setErrors(({ [key]: _, ...rest }) => rest)
+    setFiles(({ [key]: _, ...rest }) => rest)
   }
-  const fail = (step: RegistrationStep, e: unknown) => setErrors((x) => ({ ...x, [step]: errorMessage(e).detail }))
-  const idOf = (name: string) => uploadIdFor(name)
+  const refresh = () => qc.invalidateQueries({ queryKey: qk.accountStatus })
 
-  const sides = (front: string, back: string) => {
-    const frontFileId = idOf(front)
-    const backFileId = idOf(back)
+  const sides = (f: StepFiles) => {
+    const frontFileId = uploadIdFor(f.front)
+    const backFileId = uploadIdFor(f.back)
     if (!frontFileId || !backFileId) throw new Error('Anexe a frente e o verso do documento.')
     return { frontFileId, backFileId }
   }
-  const SENT: Record<RegistrationStep, string> = {
-    iban: 'Comprovativo enviado: a Via Media valida o IBAN',
-    citizen: 'Cartão de Cidadão enviado: a Via Media vai verificá-lo',
-    vehicle: 'Certificado de matrícula enviado: a Via Media vai verificá-lo',
+  const SENT: Partial<Record<AccountRequirementCode, string>> = {
+    IBAN_PROOF: 'Comprovativo enviado: a Via Media valida o IBAN',
+    CITIZEN_CARD: 'Cartão de Cidadão enviado: a Via Media vai verificá-lo',
+    VEHICLE_REGISTRATION: 'Certificado de matrícula enviado: a Via Media vai verificá-lo',
   }
   /** Envia um passo. Os erros ficam no próprio passo (sem aviso flutuante); o botão fica bloqueado enquanto corre. */
   const submit = useMutation({
-    mutationFn: async (step: RegistrationStep) => {
-      if (step === 'iban') {
-        const id = idOf(files.iban)
+    mutationFn: async (r: AccountRequirement) => {
+      const f = filesOf(r)
+      if (r.code === 'IBAN_PROOF') {
+        const id = uploadIdFor(f.front)
         if (!id) throw new Error('Anexe o comprovativo bancário.')
         return void (await endpoints.sendIbanProof(id))
       }
-      if (step === 'citizen') return void (await endpoints.submitDocument({ kind: 'CITIZEN_CARD', ...sides(files.citizenFront, files.citizenBack) }))
-      await endpoints.submitDocument({ kind: 'VEHICLE_REGISTRATION', vehicleId: vehicle!.id, ...sides(files.vehicleFront, files.vehicleBack) })
-      await qc.invalidateQueries({ queryKey: qk.vehicles })
+      if (r.code === 'CITIZEN_CARD') return void (await endpoints.submitDocument({ kind: 'CITIZEN_CARD', ...sides(f) }))
+      await endpoints.submitDocument({ kind: 'VEHICLE_REGISTRATION', vehicleId: r.vehicleId!, ...sides(f) })
     },
-    onSuccess: (_, step) => {
-      toast.success(SENT[step])
-      finish(step)
+    onSuccess: async (_, r) => {
+      toast.success(SENT[r.code]!)
+      clear(requirementKey(r))
+      // O item sai da lista do que falta.
+      await refresh()
     },
-    onError: (e, step) => {
-      // O IBAN já tem comprovativo (enviado noutro aparelho): o passo está feito.
-      if (step === 'iban' && e instanceof ApiError && e.status === 409) return finish('iban')
-      fail(step, e)
+    onError: (e, r) => {
+      // O comprovativo já foi enviado (noutro aparelho): a lista do que falta está desatualizada.
+      if (r.code === 'IBAN_PROOF' && e instanceof ApiError && e.status === 409) {
+        clear(requirementKey(r))
+        return void refresh()
+      }
+      setErrors((x) => ({ ...x, [requirementKey(r)]: errorMessage(e).detail }))
     },
   })
-  const send = (step: RegistrationStep) => {
-    if (!submit.isPending) submit.mutate(step)
+  const send = (r: AccountRequirement) => {
+    if (!submit.isPending) submit.mutate(r)
   }
-  const sending = submit.isPending ? submit.variables : null
-  const steps: RegistrationStep[] = vehicle ? ['iban', 'citizen', 'vehicle'] : ['iban', 'citizen']
-  const pending = steps.filter((s) => !done.includes(s))
-  return { show: show && pending.length > 0, steps, done, files, setFiles, errors, send, sending, vehicle }
+  const sending = submit.isPending && submit.variables ? requirementKey(submit.variables) : null
+  return { show, status, approval: me?.approval, steps, filesOf, setStepFiles, errors, send, sending }
 }

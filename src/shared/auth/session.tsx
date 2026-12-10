@@ -70,6 +70,9 @@ export function useSessionRedirect() {
 const MFA_RETRY_KEY = 'via-media.mfa-retry'
 const MFA_RETRY_WINDOW_MS = 2 * 60_000
 
+/** O `detail` do último fim de sessão por conta suspensa (com o motivo), para a página de login. */
+export const END_DETAIL_KEY = 'via-media.end-detail'
+
 /** O que fazer com cada erro de sessão ou de conta devolvido pela API (modo http). */
 function handleAuthProblem(error: ApiError, qc: QueryClient) {
   switch (error.problem.code) {
@@ -79,6 +82,12 @@ function handleAuthProblem(error: ApiError, qc: QueryClient) {
     case 'account_not_provisioned':
       return logout('sem-conta')
     case 'account_suspended':
+      // A API manda o motivo no `detail`: a página de login mostra-o depois de sair do Keycloak.
+      try {
+        sessionStorage.setItem(END_DETAIL_KEY, error.problem.detail ?? '')
+      } catch {
+        /* sem armazenamento: o login mostra a mensagem geral */
+      }
       return logout('suspensa')
     case 'mfa_required': {
       const last = Number(sessionStorage.getItem(MFA_RETRY_KEY) ?? 0)

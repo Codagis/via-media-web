@@ -1,7 +1,7 @@
 import { AppealForm } from '@/components/account/AccountAlerts'
 import { DemoPanel } from '@/components/layout/chrome'
 import { dateTime, money } from '@/shared/lib/format'
-import { Badge, Button, Card, CardBody, CardHeader, Loading, Logo } from '@/shared/ui/kit'
+import { Badge, Button, Card, CardBody, CardHeader, ErrorBox, Loading, Logo } from '@/shared/ui/kit'
 import { Ban, LogOut } from 'lucide-react'
 import { useBlockedAccountPage } from './container'
 import './style.css'
@@ -37,6 +37,13 @@ export default function BlockedAccountPage() {
         </div>
         {info.isLoading ? (
           <Loading />
+        ) : info.isError ? (
+          <div className="space-y-3">
+            <ErrorBox error={info.error} />
+            <Button size="sm" variant="secondary" onClick={() => void info.refetch()}>
+              Tentar de novo
+            </Button>
+          </div>
         ) : (
           <>
             <Card>
