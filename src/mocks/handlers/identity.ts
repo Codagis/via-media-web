@@ -24,6 +24,7 @@ import { PERSONA_IDS } from '../seed'
 import { registerJob, runScheduler } from '../scheduler'
 import { OCCUPYING } from '../domain/stateMachine'
 import { addVehicle, checkVehicle, driverPayments, requestDriverIban } from './fleet'
+import { accountStatusOf } from '../domain/accounts'
 import { badRequest, conflict, find, forbidden, hasRole, Problem, requireRoles, route } from './http'
 import { effectivePerms, isTeam, teamRoleOf } from '../domain/team'
 
@@ -40,15 +41,20 @@ export function toCurrentUser(u: User): CurrentUser {
     orgType: o.type,
     roles: u.roles,
     approval: o.approval,
+    approvalNote: o.approval === 'REJECTED' ? (o.approvalNote ?? null) : null,
     directBrand: !!o.directBrand,
     whiteLabel,
     status: u.status,
-    statusReason: u.statusReason,
+    statusReason: u.statusReason ?? null,
+    termsAcceptanceRequired: !!u.termsAcceptanceRequired,
     ...(isTeam(u)
       ? { perms: effectivePerms(u), teamRole: u.perms ? `${teamRoleOf(u)?.name ?? 'Cargo'} (personalizado)` : (teamRoleOf(u)?.name ?? 'Personalizado') }
       : {}),
   }
 }
+
+/** Quem responde pela conta: só estes pedem nova análise depois de uma recusa. */
+const ACCOUNT_HOLDERS = ['AGENCY_ADMIN', 'FLEET_MANAGER', 'INDEPENDENT_DRIVER', 'ADVERTISER_USER'] as const
 
 const profileOf = (u: User): DriverProfile => ({
   name: u.name,
@@ -360,6 +366,45 @@ export const identityHandlers = [
   ),
 
   route.get('/me', ({ user }) => toCurrentUser(user), { allowBlocked: true }),
+
+  /** Estado da conta (T-00.05): a validação e o que falta enviar. */
+  route.get('/me/account-status', ({ user }) => accountStatusOf(getDb(), user.orgId), { allowBlocked: true }),
+
+  /** Conta recusada, depois de corrigir os dados: volta a `PENDING` e entra de novo em «Validar contas». */
+  route.post('/organizations/current/resubmission', ({ user }) => {
+    requireRoles(user, ...ACCOUNT_HOLDERS)
+    const o = org(user.orgId)
+    if (o.approval !== 'REJECTED')
+      throw new Problem(422, 'Regra de negócio não cumprida', 'Só uma conta recusada pode pedir nova análise.', 'domain_rule_violation')
+    o.approval = 'PENDING'
+    o.approvalNote = undefined
+    notify(
+      [...platformUsers('PLATFORM_ADMIN'), ...platformUsers('PLATFORM_OPS')],
+      'Conta reenviada para análise',
+      `${o.name} corrigiu os dados e pediu uma nova análise.`,
+      '/admin/accounts',
+    )
+    audit(user.name, 'account.resubmit', `organization/${o.id}`, { approval: 'REJECTED' }, { approval: 'PENDING' })
+    persist()
+    return accountStatusOf(getDb(), o.id)
+  }),
+
+  /** Aceite da versão em vigor dos termos de uso e da política de privacidade. */
+  route.post(
+    '/me/terms-acceptance',
+    ({ user, body }) => {
+      if (body?.acceptedTerms !== true)
+        throw badRequest('Verifique os dados assinalados.', { acceptedTerms: 'Aceite os termos de uso e a política de privacidade para continuar.' })
+      const u = getDb().users.find((x) => x.id === user.id)!
+      if (u.termsAcceptanceRequired) {
+        u.termsAcceptanceRequired = false
+        audit(user.name, 'terms.accept', `user/${u.id}`, null, { acceptedAt: nowIso() })
+        persist()
+      }
+      return null
+    },
+    { allowBlocked: true },
+  ),
 
   route.get('/me/profile', ({ user }) => {
     requireRoles(user, 'FLEET_DRIVER', 'INDEPENDENT_DRIVER')

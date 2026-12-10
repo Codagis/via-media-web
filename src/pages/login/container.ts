@@ -2,7 +2,7 @@ import { API_MODE } from '@/shared/api/client'
 import { endpoints, qk } from '@/shared/api/endpoints'
 import type { Role } from '@/shared/api/types'
 import { type EndReason, login } from '@/shared/auth/oidc'
-import { homePath, useSessionFlag, useSessionRedirect } from '@/shared/auth/session'
+import { END_DETAIL_KEY, homePath, useSessionFlag, useSessionRedirect } from '@/shared/auth/session'
 import { toast } from '@/shared/ui/feedback'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Building2, Car, Megaphone, ShieldCheck, Smartphone, Store, Wrench } from 'lucide-react'
@@ -36,6 +36,18 @@ export const END_REASON: Record<EndReason, { tone: 'amber' | 'red'; title: strin
   },
 }
 
+/** Conta suspensa: a mensagem da API, que traz o motivo, em vez do texto geral. */
+function withDetail(motivo: EndReason, reason: (typeof END_REASON)[EndReason] | null) {
+  if (!reason || motivo !== 'suspensa') return reason
+  let detail: string | null = null
+  try {
+    detail = sessionStorage.getItem(END_DETAIL_KEY)
+  } catch {
+    /* sem armazenamento: fica o texto geral */
+  }
+  return detail ? { ...reason, text: detail } : reason
+}
+
 /** Estado e ações de LoginPage. */
 export function useLoginPage() {
   const qc = useQueryClient()
@@ -57,7 +69,8 @@ export function useLoginPage() {
   // API real
   const [params] = useSearchParams()
   const location = useLocation()
-  const reason = END_REASON[params.get('motivo') as EndReason] ?? null
+  const motivo = params.get('motivo') as EndReason
+  const reason = withDetail(motivo, END_REASON[motivo] ?? null)
   const from = (location.state as { from?: string } | null)?.from
   const { checking, home } = useSessionRedirect()
   const signIn = () => void login({ returnTo: from ?? '/login' })

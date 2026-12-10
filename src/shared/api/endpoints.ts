@@ -10,6 +10,8 @@ import type {
   TeamRoleDef,
   PaymentProof,
   AccountAlert,
+  AccountApproval,
+  AccountStatus,
   AccountAlertInput,
   AdminVehicleRow,
   BlockedAccountInfo,
@@ -134,6 +136,7 @@ const qs = (o: Record<string, string | undefined | null>) => {
 /** Chaves do TanStack Query: invalidar por prefixo depois de cada mutação. */
 export const qk = {
   me: ['me'] as const,
+  accountStatus: ['me', 'account-status'] as const,
   notifications: ['notifications'] as const,
   alerts: ['account-alerts'] as const,
   clock: ['clock'] as const,
@@ -173,7 +176,7 @@ export const qk = {
 }
 
 /** Resposta de GET /api/v1/me na API real (UserProfileDto). */
-interface MeResponse {
+export interface MeResponse {
   id: string
   name: string
   email: string
@@ -181,12 +184,17 @@ interface MeResponse {
   organizationName: string
   organizationType: OrgType
   roles: Role[]
+  approval: AccountApproval
+  approvalNote: string | null
+  directBrand: boolean
   status: UserStatus
+  statusReason: string | null
+  termsAcceptanceRequired: boolean
   mfaEnabled: boolean
 }
 
-/** A API ainda não devolve a aprovação da conta, a marca direta nem o white label: ficam com os valores neutros. */
-const toCurrentUser = (me: MeResponse): CurrentUser => ({
+/** A API ainda não devolve o white label: fica sem ele. */
+export const toCurrentUser = (me: MeResponse): CurrentUser => ({
   id: me.id,
   name: me.name,
   email: me.email,
@@ -194,9 +202,12 @@ const toCurrentUser = (me: MeResponse): CurrentUser => ({
   orgName: me.organizationName,
   orgType: me.organizationType,
   roles: me.roles,
+  approval: me.approval,
+  approvalNote: me.approvalNote,
+  directBrand: me.directBrand,
   status: me.status,
-  approval: 'APPROVED',
-  directBrand: false,
+  statusReason: me.statusReason,
+  termsAcceptanceRequired: me.termsAcceptanceRequired,
   whiteLabel: null,
 })
 
@@ -212,6 +223,12 @@ export const endpoints = {
   logout: () => api.post('/auth/logout'),
   /** Na API real (GET /api/v1/me) os nomes dos campos são outros: convertidos para o modelo do front. */
   me: () => (API_MODE === 'http' ? api.get<MeResponse>('/me').then(toCurrentUser) : api.get<CurrentUser>('/me')),
+  /** Estado da conta (T-00.05): a validação e o que falta enviar, com o motivo quando o último envio foi recusado. */
+  accountStatus: () => api.get<AccountStatus>('/me/account-status'),
+  /** Conta recusada, depois de corrigir os dados: volta a `PENDING` para nova análise. Só o responsável da conta. */
+  resubmitAccount: () => api.post<AccountStatus>('/organizations/current/resubmission'),
+  /** Aceita as versões em vigor dos termos de uso e da política de privacidade. */
+  acceptLegalTerms: () => api.post<void>('/me/terms-acceptance', { acceptedTerms: true }),
   myOrg: () => api.get<Organization>('/me/organization'),
   updateMyOrg: (body: { company?: CompanyDataInput; installDefaults?: InstallDefaults; whiteLabel?: WhiteLabel | null; payoutTracking?: boolean }) =>
     api.put<Organization>('/me/organization', body),

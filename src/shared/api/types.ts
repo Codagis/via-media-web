@@ -299,6 +299,8 @@ export interface User {
   signedUp?: boolean
   /** Só na demonstração: a senha definida em "Esqueci a senha" (sem ela, vale a senha de demonstração). */
   demoPassword?: string
+  /** Só na demonstração: saiu uma nova versão dos termos e a pessoa ainda não a aceitou. */
+  termsAcceptanceRequired?: boolean
   roles: Role[]
   status: UserStatus
   statusReason?: string
@@ -324,11 +326,15 @@ export interface CurrentUser {
   orgType: OrgType
   roles: Role[]
   approval: AccountApproval
+  /** O motivo, só quando a Via Media recusou a conta. */
+  approvalNote?: string | null
   directBrand: boolean
   whiteLabel: WhiteLabel | null
   /** Conta bloqueada: entra só para ver o histórico, os pagamentos pendentes e recorrer. */
   status: UserStatus
-  statusReason?: string
+  statusReason?: string | null
+  /** Saiu uma nova versão dos termos de uso ou da política de privacidade: tem de a aceitar antes de continuar. */
+  termsAcceptanceRequired?: boolean
   /** Equipa da Via Media: o que pode ver e gerir em cada área, e o nome do cargo. */
   perms?: Perms
   teamRole?: string
@@ -616,6 +622,28 @@ export interface SubmittedDocument {
   ownerType: 'USER' | 'VEHICLE'
   ownerId: string
   status: 'UPLOADED'
+}
+
+/** O que uma conta ainda tem de enviar para a Via Media a poder validar (T-00.05). */
+export type AccountRequirementCode = 'IBAN' | 'IBAN_PROOF' | 'CITIZEN_CARD' | 'COMPANY_CERTIFICATE' | 'MANAGER_ID' | 'VEHICLE_REGISTRATION'
+
+export interface AccountRequirement {
+  code: AccountRequirementCode
+  label: string
+  /** A instrução a mostrar. */
+  description: string
+  /** Só no certificado de matrícula: o veículo a que se refere. */
+  vehicleId: string | null
+  plate: string | null
+  /** Preenchido quando a Via Media recusou o último envio: o motivo. */
+  rejectionNote: string | null
+}
+
+/** GET /me/account-status: a decisão da Via Media, o motivo (só na conta recusada) e o que falta enviar. */
+export interface AccountStatus {
+  approval: AccountApproval
+  approvalNote: string | null
+  pending: AccountRequirement[]
 }
 
 /** Contas que a administração cria: a equipa da Via Media e as empresas fechadas pelo comercial. */
