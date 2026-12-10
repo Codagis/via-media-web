@@ -25,7 +25,7 @@ const PENDING_KEY = 'via-media.login'
 const EXPIRY_MARGIN_MS = 30_000
 
 /** Motivo de fim de sessão, mostrado na página de login. */
-export type EndReason = 'expirada' | 'sem-conta' | 'suspensa' | 'segundo-fator'
+export type EndReason = 'expirada' | 'sem-conta' | 'suspensa' | 'segundo-fator' | 'sessoes-terminadas' | 'conta-encerrada'
 
 interface Tokens {
   access: string
@@ -58,6 +58,8 @@ export interface LoginOptions {
   prompt?: 'login'
   /** 0 = login novo agora mesmo (confirmação recente para operações sensíveis). */
   maxAge?: number
+  /** Ação do Keycloak antes de voltar (`kc_action`): mudar o e-mail ou configurar a aplicação autenticadora. */
+  action?: 'UPDATE_EMAIL' | 'CONFIGURE_TOTP'
 }
 
 let tokens: Tokens | null = null
@@ -99,7 +101,13 @@ export function checkSession(returnTo: string) {
   return authorize({ returnTo, prompt: 'none', silent: true })
 }
 
-async function authorize({ returnTo = currentPath(), prompt, maxAge, silent }: Omit<LoginOptions, 'prompt'> & { prompt?: 'login' | 'none'; silent?: boolean }) {
+async function authorize({
+  returnTo = currentPath(),
+  prompt,
+  maxAge,
+  action,
+  silent,
+}: Omit<LoginOptions, 'prompt'> & { prompt?: 'login' | 'none'; silent?: boolean }) {
   const pending: PendingLogin = { state: randomString(16), verifier: randomString(48), returnTo, silent }
   sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending))
   const params = new URLSearchParams({
@@ -114,6 +122,7 @@ async function authorize({ returnTo = currentPath(), prompt, maxAge, silent }: O
   })
   if (prompt) params.set('prompt', prompt)
   if (maxAge !== undefined) params.set('max_age', String(maxAge))
+  if (action) params.set('kc_action', action)
   window.location.assign(`${OIDC_URL}/auth?${params}`)
 }
 
@@ -187,8 +196,15 @@ export function refresh(): Promise<boolean> {
   return refreshing
 }
 
-/** Termina a sessão na Via Media e no Keycloak e volta à página de login (com o motivo, se houver). */
+let leaving = false
+
+/**
+ * Termina a sessão na Via Media e no Keycloak e volta à página de login (com o motivo, se houver). Vale o primeiro
+ * motivo: um 401 que chegue depois (ex.: logo a seguir a encerrar a conta) não o troca.
+ */
 export function logout(reason?: EndReason) {
+  if (leaving) return
+  leaving = true
   const idToken = tokens?.idToken
   tokens = null
   const back = `${window.location.origin}/login${reason ? `?motivo=${reason}` : ''}`

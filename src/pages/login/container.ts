@@ -34,6 +34,16 @@ export const END_REASON: Record<EndReason, { tone: 'amber' | 'red'; title: strin
     title: 'Falta o segundo fator',
     text: 'Esta conta exige o código de 6 dígitos do aplicativo autenticador. Entre novamente e introduza o código.',
   },
+  'sessoes-terminadas': {
+    tone: 'amber',
+    title: 'Sessões terminadas',
+    text: 'As sessões foram terminadas em todos os aparelhos. Entre novamente para continuar.',
+  },
+  'conta-encerrada': {
+    tone: 'amber',
+    title: 'Conta encerrada',
+    text: 'A sua conta foi encerrada e os dados pessoais foram apagados. Obrigado por ter usado a Via Media.',
+  },
 }
 
 /** Conta suspensa: a mensagem da API, que traz o motivo, em vez do texto geral. */

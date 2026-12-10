@@ -72,6 +72,10 @@ import type {
   ClockState,
   FleetRepasse,
   CurrentUser,
+  ContactInput,
+  MfaStatus,
+  NotificationPreference,
+  NotificationPreferencesInput,
   OrgType,
   UserStatus,
   Incident,
@@ -137,6 +141,8 @@ const qs = (o: Record<string, string | undefined | null>) => {
 export const qk = {
   me: ['me'] as const,
   accountStatus: ['me', 'account-status'] as const,
+  mfa: ['me', 'mfa'] as const,
+  notificationPreferences: ['me', 'notification-preferences'] as const,
   notifications: ['notifications'] as const,
   alerts: ['account-alerts'] as const,
   clock: ['clock'] as const,
@@ -180,6 +186,7 @@ export interface MeResponse {
   id: string
   name: string
   email: string
+  phone: string | null
   organizationId: string
   organizationName: string
   organizationType: OrgType
@@ -208,6 +215,7 @@ export const toCurrentUser = (me: MeResponse): CurrentUser => ({
   status: me.status,
   statusReason: me.statusReason,
   termsAcceptanceRequired: me.termsAcceptanceRequired,
+  phone: me.phone,
   whiteLabel: null,
 })
 
@@ -229,6 +237,20 @@ export const endpoints = {
   resubmitAccount: () => api.post<AccountStatus>('/organizations/current/resubmission'),
   /** Aceita as versões em vigor dos termos de uso e da política de privacidade. */
   acceptLegalTerms: () => api.post<void>('/me/terms-acceptance', { acceptedTerms: true }),
+  /** O meu perfil (T-01.01): muda o nome e o telefone e devolve o perfil, como o `me`. */
+  changeContact: (body: ContactInput) =>
+    API_MODE === 'http' ? api.put<MeResponse>('/me/contact', body).then(toCurrentUser) : api.put<CurrentUser>('/me/contact', body),
+  mfaStatus: () => api.get<MfaStatus>('/me/security/mfa'),
+  /** Desligar pede um login recente com o código (`401 step_up_required`); a equipa da Via Media recebe `422`. */
+  changeMfa: (enabled: boolean) => api.put<MfaStatus>('/me/security/mfa', { enabled }),
+  /** Termina todas as sessões da pessoa, incluindo esta. */
+  revokeSessions: () => api.post<void>('/me/security/sessions/revoke'),
+  notificationPreferences: () => api.get<NotificationPreference[]>('/me/notification-preferences'),
+  changeNotificationPreferences: (body: NotificationPreferencesInput) => api.put<NotificationPreference[]>('/me/notification-preferences', body),
+  /** Descarrega o ficheiro JSON com o perfil, os veículos, as campanhas, os pagamentos e os consentimentos. */
+  exportMyData: () => download('/me/data-export'),
+  /** Recusado (`422`, com o motivo) com campanhas em curso ou pagamentos pendentes. Depois do `204`, o token deixa de servir. */
+  closeAccount: () => api.post<void>('/me/account-closure', { confirmed: true }),
   myOrg: () => api.get<Organization>('/me/organization'),
   updateMyOrg: (body: { company?: CompanyDataInput; installDefaults?: InstallDefaults; whiteLabel?: WhiteLabel | null; payoutTracking?: boolean }) =>
     api.put<Organization>('/me/organization', body),

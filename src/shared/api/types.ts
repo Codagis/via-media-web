@@ -21,7 +21,8 @@ export type Category = 'STANDARD' | 'GREEN' | 'PLUS' | 'PREMIUM'
 export type UberCategory = 'STANDARD' | 'GREEN' | 'PLUS' | 'COMFORT' | 'BLACK'
 /** A conta só opera depois de a administração da Via Media a validar. */
 export type AccountApproval = 'PENDING' | 'APPROVED' | 'REJECTED'
-export type UserStatus = 'ACTIVE' | 'SUSPENDED' | 'BLOCKED'
+/** Encerrada: a própria pessoa encerrou a conta (T-01.01); não entra e fica sem dados pessoais. */
+export type UserStatus = 'ACTIVE' | 'SUSPENDED' | 'BLOCKED' | 'CLOSED'
 
 /** Padrões da empresa para todas as campanhas: remoção, prazo de reclamação e política para viaturas com dano. */
 export interface InstallDefaults {
@@ -315,6 +316,10 @@ export interface User {
   /** Equipa da Via Media: o cargo e, se foram ajustadas só para a pessoa, as permissões dela. */
   teamRoleId?: string
   perms?: Perms | null
+  /** Só na demonstração (T-01.01): o segundo fator e as preferências de notificação que se podem desligar. */
+  mfaEnabled?: boolean
+  notifyNewCampaigns?: boolean
+  notifyMarketing?: boolean
 }
 
 export interface CurrentUser {
@@ -338,6 +343,43 @@ export interface CurrentUser {
   /** Equipa da Via Media: o que pode ver e gerir em cada área, e o nome do cargo. */
   perms?: Perms
   teamRole?: string
+  /** Telefone com o indicativo (ex.: `+351912345678`). */
+  phone?: string | null
+}
+
+/** O meu perfil (T-01.01): o nome e o telefone. O e-mail muda no Keycloak; o NIF e o IBAN não mudam aqui. */
+export interface ContactInput {
+  name: string
+  phone: string
+}
+
+/** Segundo fator (GET/PUT /api/v1/me/security/mfa). `required`: o login pede-o (ligado ou equipa da Via Media). */
+export interface MfaStatus {
+  enabled: boolean
+  required: boolean
+  /** A aplicação autenticadora já está configurada no Keycloak. */
+  configured: boolean
+  /** Ligado, mas falta configurar a aplicação autenticadora no próximo login. */
+  pendingSetup: boolean
+  verifiedInCurrentSession: boolean
+  changedAt: string | null
+}
+
+export type NotificationTopic = 'NEW_CAMPAIGNS' | 'MARKETING' | 'CONFIRMATIONS' | 'PAYMENTS' | 'ALERTS' | 'BLOCKS'
+
+/** Um tipo de aviso: `optional` diz se a pessoa o pode desligar (os outros estão sempre ligados). */
+export interface NotificationPreference {
+  code: NotificationTopic
+  label: string
+  description: string
+  optional: boolean
+  enabled: boolean
+}
+
+/** Os dois avisos que se podem desligar; o PUT envia sempre os dois. */
+export interface NotificationPreferencesInput {
+  newCampaigns: boolean
+  marketing: boolean
 }
 
 /** Resposta do login com e-mail e senha: entra logo, ou pede o código (agência e Via Media). */

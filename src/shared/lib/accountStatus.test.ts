@@ -19,6 +19,7 @@ const me: MeResponse = {
   id: 'u1',
   name: 'Rui Costa',
   email: 'rui@exemplo.pt',
+  phone: '+351912345678',
   organizationId: 'o1',
   organizationName: 'Rui Costa',
   organizationType: 'INDEPENDENT',

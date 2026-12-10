@@ -23,6 +23,7 @@ export const PERSON: Record<User['status'], [string, 'green' | 'amber' | 'red']>
   ACTIVE: ['Ativo', 'green'],
   SUSPENDED: ['Suspenso', 'amber'],
   BLOCKED: ['Bloqueado', 'red'],
+  CLOSED: ['Encerrado', 'red'],
 }
 
 export const summary = (p: Perms) => {
