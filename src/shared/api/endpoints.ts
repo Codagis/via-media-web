@@ -35,6 +35,12 @@ import type {
   FleetDriverSignup,
   ServicePackage,
   VehicleCatalogInfo,
+  BodyTypeOption,
+  CatalogBrand,
+  DocumentSubmission,
+  IndependentSignupInput,
+  IndependentSignupResult,
+  SubmittedDocument,
   VehicleRequest,
   CampaignFinanceRow,
   ChangeRequest,
@@ -134,6 +140,8 @@ export const qk = {
   drivers: ['drivers'] as const,
   invitations: ['invitations'] as const,
   catalog: ['vehicle-catalog'] as const,
+  adminCatalog: ['admin', 'vehicle-catalog'] as const,
+  bodyTypes: ['vehicle-catalog', 'body-types'] as const,
   vehicleRequests: ['vehicle-requests'] as const,
   driverPayments: ['driver-payments'] as const,
   fleetRepasses: ['fleet-repasses'] as const,
@@ -218,8 +226,12 @@ export const endpoints = {
     api.post<{ scheduled: boolean; campaignTitle: string | null; until: string | null }>('/me/become-independent', body),
   /** Cadastro público de agência, marca direta ou frota: conta `PENDING` e e-mail de ativação ao responsável. */
   signup: (body: CompanySignupInput) => api.post<CompanySignupResult>('/signup', body),
-  /** Motorista independente (T-00.03, ainda só no modo de demonstração). */
-  signupIndependent: (body: SignupInput) => api.post<CurrentUser>('/signup', body),
+  /** Motorista independente (T-00.03): conta, IBAN e veículo `PENDING` e e-mail de ativação; os ficheiros vão depois de entrar. */
+  signupIndependent: (body: IndependentSignupInput) => api.post<IndependentSignupResult>('/signup/independent', body),
+  /** Independente, depois de entrar: liga o comprovativo bancário (já enviado com uploadFile) ao IBAN do cadastro. */
+  sendIbanProof: (fileId: string) => api.post<void>('/organizations/current/iban-proof', { fileId }),
+  /** Independente, depois de entrar: Cartão de Cidadão ou certificado de matrícula, com a frente e o verso. */
+  submitDocument: (body: DocumentSubmission) => api.post<SubmittedDocument>('/documents', body),
   signupExample: (type: SignupType) => api.get<Omit<SignupInput, 'type' | 'directBrand' | 'password'>>(`/mock/signup-example${qs({ type })}`),
   myProfile: () => api.get<DriverProfile>('/me/profile'),
   updateMyProfile: (body: DriverProfile) => api.put<DriverProfile>('/me/profile', body),
@@ -267,7 +279,12 @@ export const endpoints = {
   campaignDriverPayouts: (campaignId: string) => api.get<CampaignDriverPayouts>(`/fleet/campaigns/${campaignId}/driver-payouts`),
   /** Um valor por mês para todos os motoristas da campanha; os meses já pagos ficam com o valor que tinham. */
   setCampaignDriverRate: (campaignId: string, amount: number) => api.put<{ rate: number }>(`/fleet/campaigns/${campaignId}/driver-payouts/rate`, { amount }),
-  vehicleCatalog: () => api.get<VehicleCatalogInfo>('/vehicle-catalog'),
+  /** Marcas e modelos aceites, com as categorias que cada modelo faz (público). */
+  vehicleCatalog: () => api.get<CatalogBrand[]>('/vehicle-catalog'),
+  /** Tipos de carroçaria (público): envia-se o `code`. */
+  bodyTypes: () => api.get<BodyTypeOption[]>('/vehicle-catalog/body-types'),
+  /** Administração da lista (T-08.06, por agora só na demonstração): data da última atualização e modelos incluídos. */
+  adminVehicleCatalog: () => api.get<VehicleCatalogInfo>('/admin/vehicle-catalog'),
   vehicleRequests: () => api.get<VehicleRequest[]>('/vehicle-requests'),
   requestVehicle: (body: { brand: string; model: string; note: string }) => api.post<VehicleRequest>('/vehicle-requests', body),
   invitations: (fleetId: string) => api.get<Invitation[]>(`/fleets/${fleetId}/invitations`),

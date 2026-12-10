@@ -58,8 +58,11 @@ export function useModelRequests({ requests }: Pick<{ requests?: VehicleRequest[
 
 /** Estado e ações de ModelList. */
 export function useModelList() {
-  const catalog = useQuery({ queryKey: qk.catalog, queryFn: endpoints.vehicleCatalog })
-  const updated = useAction(() => endpoints.markCatalogUpdated(), { success: 'Lista marcada como atualizada hoje', invalidate: [qk.catalog, qk.admin] })
+  const catalog = useQuery({ queryKey: qk.adminCatalog, queryFn: endpoints.adminVehicleCatalog })
+  const updated = useAction(() => endpoints.markCatalogUpdated(), {
+    success: 'Lista marcada como atualizada hoje',
+    invalidate: [qk.adminCatalog, qk.catalog, qk.admin],
+  })
   const search = useSearch()
   const [origin, setOrigin] = useState<'' | 'UBER' | 'VIA_MEDIA'>('')
   const [limit, setLimit] = useState(50)
@@ -88,7 +91,7 @@ export function useModelModal({ model, onClose }: Pick<{ model: CatalogExtra | n
       }),
     {
       success: model ? 'Modelo atualizado' : 'Modelo incluído: já pode ser escolhido no registo de veículos',
-      invalidate: [qk.catalog, qk.admin],
+      invalidate: [qk.adminCatalog, qk.catalog, qk.admin],
       onSuccess: onClose,
     },
   )
@@ -110,7 +113,7 @@ export function useImportModal({
       chosen.length
         ? `${chosen.length} mudança${chosen.length === 1 ? '' : 's'} aplicada${chosen.length === 1 ? '' : 's'}: lista atualizada hoje`
         : 'Sem mudanças: lista marcada como atualizada hoje',
-    invalidate: [qk.catalog, qk.admin],
+    invalidate: [qk.adminCatalog, qk.catalog, qk.admin],
     onSuccess: onClose,
   })
   return { diff, key, picked, toggle, chosen, apply }
@@ -122,7 +125,7 @@ export function useRequestModal({ r, onClose }: Pick<{ r: VehicleRequest; onClos
   const [note, setNote] = useState('')
   const decide = useAction((add: boolean) => endpoints.decideVehicleRequest(r.id, add, cats, note), {
     success: (x) => (x.status === 'ADDED' ? `${x.brand} ${x.model} incluído: quem pediu foi avisado` : 'Pedido recusado: quem pediu foi avisado'),
-    invalidate: [qk.vehicleRequests, qk.catalog, qk.admin],
+    invalidate: [qk.vehicleRequests, qk.adminCatalog, qk.catalog, qk.admin],
     onSuccess: onClose,
   })
   return { cats, setCats, note, setNote, decide }

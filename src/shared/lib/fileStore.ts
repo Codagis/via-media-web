@@ -53,6 +53,9 @@ export function rememberUploadedFile(name: string, fileId: string) {
 /** O id do ficheiro que acabou de ser anexado com este nome (ou nada, se não foi anexado neste separador). */
 export const uploadIdFor = (name: string | null | undefined) => (name ? (recent.get(name) ?? null) : null)
 
+/** O nome com que o ficheiro foi anexado neste separador (o contrário de `uploadIdFor`). */
+export const uploadNameFor = (id: string) => [...recent].find(([, v]) => v === id)?.[0] ?? null
+
 export async function getStoredFile(id: string): Promise<StoredFile | null> {
   try {
     return ((await run('readonly', (s) => s.get(id))) as StoredFile | undefined) ?? null

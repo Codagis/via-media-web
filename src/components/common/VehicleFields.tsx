@@ -3,11 +3,10 @@ import { endpoints, qk } from '@/shared/api/endpoints'
 import type { VehicleInput } from '@/shared/api/types'
 import { onlyDigits } from '@/shared/lib/fields'
 import { CATEGORY } from '@/shared/lib/format'
-import { categoriesFor, MAX_AGE, modelCategories, modelsOf, setCatalogExtra, vehicleBrands } from '@/shared/lib/vehicleCatalog'
+import { categoriesFor, MAX_AGE, modelCategories, modelsOf, vehicleBrands } from '@/shared/lib/vehicleCatalog'
 import { useAction } from '@/shared/ui/feedback'
 import { ComboBox, DistrictMunicipalityFields, DocumentSides, PlateField } from '@/shared/ui/inputs'
 import { Badge, Button, Field, Input, Modal, Textarea } from '@/shared/ui/kit'
-import { useQuery } from '@tanstack/react-query'
 import { SearchX } from 'lucide-react'
 import { useState } from 'react'
 
@@ -32,9 +31,6 @@ export function VehicleFields({
   onChange: (v: VehicleInput) => void
   errors?: Record<string, string>
 }) {
-  // Os modelos incluídos pela Via Media a pedido das frotas também contam para as categorias.
-  const catalog = useQuery({ queryKey: qk.catalog, queryFn: endpoints.vehicleCatalog, staleTime: 5 * 60_000 })
-  if (catalog.data) setCatalogExtra(catalog.data.extra)
   const [asking, setAsking] = useState(false)
   // As categorias do modelo; com mais de 8 anos, o carro já não faz nenhuma.
   const categories = categoriesFor(f.brand, f.model, f.year >= 1990 ? f.year : null)

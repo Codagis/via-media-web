@@ -534,6 +534,84 @@ export interface CompanySignupResult {
   activationEmail: string
 }
 
+/** Modelo da lista de `GET /vehicle-catalog`, com as categorias de campanha que faz (vazia num modelo incluído sem categorias). */
+export interface CatalogModelEntry {
+  model: string
+  categories: Category[]
+}
+
+/** Marca da lista de `GET /vehicle-catalog` (lista pública da Uber, mais os modelos que a Via Media incluir), por ordem alfabética. */
+export interface CatalogBrand {
+  brand: string
+  models: CatalogModelEntry[]
+}
+
+/** Tipo de carroçaria de `GET /vehicle-catalog/body-types`: envia-se o `code` e mostra-se o `label`. */
+export interface BodyTypeOption {
+  code: string
+  label: string
+}
+
+/** O primeiro veículo no cadastro do motorista independente (T-00.03). Os ficheiros enviam-se depois de entrar. */
+export interface IndependentVehicleInput {
+  /** `AA-12-BC`, com ou sem hífenes; única na plataforma. */
+  plate: string
+  brand: string
+  model: string
+  /** Ano de fabrico: não pode ser no futuro e o carro tem até 8 anos. */
+  manufactureYear: number
+  /** Um `code` de `GET /vehicle-catalog/body-types`. */
+  bodyType: string
+  district: string
+  municipality: string
+  /** Zona onde o carro anda normalmente (opcional). */
+  habitualZone?: string
+  /** Só com marca ou modelo fora da lista: observação para o pedido de inclusão (opcional). */
+  modelRequestNote?: string
+}
+
+/**
+ * Pedido de `POST /signup/independent` (T-00.03): o motorista, o IBAN e o primeiro veículo. A API não recebe senha
+ * (define-se no e-mail de ativação) nem ficheiros: o comprovativo do IBAN, o Cartão de Cidadão e o certificado de
+ * matrícula enviam-se depois de entrar.
+ */
+export interface IndependentSignupInput {
+  name: string
+  email: string
+  phone: string
+  /** NIF pessoal (começa por 1, 2 ou 3): o de uma empresa é recusado. */
+  nif: string
+  vatRegime: VatRegime
+  iban: string
+  vehicle: IndependentVehicleInput
+  acceptedTerms: boolean
+  trackId?: string
+  captchaToken?: string
+}
+
+/** Resposta 201 de `POST /signup/independent`: a conta, o IBAN e o veículo ficam à espera da validação da Via Media. */
+export interface IndependentSignupResult {
+  organizationId: string
+  approval: 'PENDING'
+  activationEmail: string
+  vehicleId: string
+  /** Só quando a marca ou o modelo não estavam na lista: o pedido de inclusão que nasceu com o cadastro. */
+  modelRequestId: string | null
+}
+
+/** Documento enviado pelo motorista independente depois de entrar (`POST /documents`), com a frente e o verso. */
+export type DocumentSubmission =
+  | { kind: 'CITIZEN_CARD'; frontFileId: string; backFileId: string }
+  | { kind: 'VEHICLE_REGISTRATION'; vehicleId: string; frontFileId: string; backFileId: string }
+
+export interface SubmittedDocument {
+  id: string
+  kind: DocumentSubmission['kind']
+  ownerType: 'USER' | 'VEHICLE'
+  ownerId: string
+  status: 'UPLOADED'
+}
+
 /** Contas que a administração cria: a equipa da Via Media e as empresas fechadas pelo comercial. */
 export type AccountInviteKind = 'TEAM' | 'AGENCY' | 'DIRECT_BRAND' | 'FLEET' | 'INSTALLER'
 

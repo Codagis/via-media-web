@@ -1,17 +1,22 @@
-import { EMPTY_DRIVER_DATA } from '@/components/common/DriverDataFields'
-import { EMPTY_VEHICLE } from '@/components/common/VehicleFields'
-import { API_MODE, ApiError } from '@/shared/api/client'
+import { ApiError } from '@/shared/api/client'
 import { endpoints, qk } from '@/shared/api/endpoints'
 import { errorMessage } from '@/shared/api/errors'
-import type { CompanySignupInput, CompanySignupResult, CompanySignupType, SignupInput, SignupType } from '@/shared/api/types'
-import { homePath, useSessionRedirect } from '@/shared/auth/session'
+import type {
+  CompanySignupInput,
+  CompanySignupResult,
+  CompanySignupType,
+  IndependentSignupInput,
+  IndependentSignupResult,
+  SignupType,
+} from '@/shared/api/types'
+import { useSessionRedirect } from '@/shared/auth/session'
 import { useTurnstile } from '@/shared/auth/turnstile'
-import { companySignupErrors, companySignupRequest, signupErrorGroup } from '@/shared/lib/signup'
-import { toast, useAction } from '@/shared/ui/feedback'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { companySignupErrors, companySignupRequest, independentSignupErrors, independentSignupRequest, signupErrorGroup } from '@/shared/lib/signup'
+import { carCategories, catalogEntry } from '@/shared/lib/vehicleList'
+import { toast } from '@/shared/ui/feedback'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { Building2, Car, Megaphone } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router'
 
 export type SignupOption = { type: SignupType; icon: typeof Car; title: string; text: string; next: string }
 
@@ -28,7 +33,7 @@ export const OPTIONS: SignupOption[] = [
     icon: Car,
     title: 'Motorista independente',
     text: 'Dono do próprio carro: regista-se com o veículo e recebe diretamente.',
-    next: 'Depois de entrar, envie o cartão de cidadão em Dados. A Via Media confere os dados e ativa a conta. Com o certificado de matrícula aprovado, o carro passa a receber campanhas.',
+    next: 'Depois de entrar, envie o comprovativo do IBAN, o Cartão de Cidadão e o certificado de matrícula em «Complete o seu registo». A Via Media confere os dados e ativa a conta. Com o certificado de matrícula aprovado, o carro passa a receber campanhas.',
   },
   {
     type: 'AGENCY',
@@ -38,9 +43,6 @@ export const OPTIONS: SignupOption[] = [
     next: 'Depois de entrar, envie o IBAN e os documentos em Dados da empresa. A Via Media confere os dados e ativa a conta. As marcas clientes são cadastradas por si, em Clientes.',
   },
 ]
-
-/** O motorista independente regista-se na app (T-00.03): com a API real, a web só cadastra empresas. */
-export const visibleOptions = (mode: string) => OPTIONS.filter((o) => mode !== 'http' || o.type !== 'INDEPENDENT')
 
 export const isCompanyType = (type: SignupType): type is CompanySignupType => type === 'AGENCY' || type === 'FLEET'
 
@@ -59,19 +61,6 @@ export const EMPTY_COMPANY: Omit<CompanySignupInput, 'type'> = {
   acceptedTerms: false,
 }
 
-export const EMPTY: Omit<SignupInput, 'type'> = {
-  ...EMPTY_DRIVER_DATA,
-  companyName: '',
-  companyEmail: '',
-  address: '',
-  postalCode: '',
-  directBrand: false,
-  iban: '',
-  ibanProofName: '',
-  vehicle: EMPTY_VEHICLE,
-  password: '',
-}
-
 /** Planos da agência: a carregar, com erro, sem nenhum para escolher ou prontos. */
 export function plansState(q: { isPending: boolean; isError: boolean; data?: unknown[] }) {
   if (q.isPending) return 'loading' as const
@@ -86,7 +75,7 @@ export function useSignupPage() {
   const option = OPTIONS.find((o) => o.type === type)
   // Quem já tem sessão no Keycloak não cria conta: vai para a área do seu papel.
   const { checking, home } = useSessionRedirect()
-  return { setType, option, options: visibleOptions(API_MODE), checking, home }
+  return { setType, option, options: OPTIONS, checking, home }
 }
 
 /**
@@ -104,7 +93,7 @@ function useSignupTrack(type: 'AGENCY' | 'FLEET' | 'INDEPENDENT') {
   const id = () => track.current ?? Promise.resolve(undefined)
   const error = (fields: string[]) => {
     void id().then((trackId) => {
-      if (trackId) endpoints.trackSignup({ id: trackId, type, step: 'ERROR', errorGroup: signupErrorGroup(fields) }).catch(() => null)
+      if (trackId) endpoints.trackSignup({ id: trackId, type, step: 'ERROR', errorGroup: signupErrorGroup(fields, type === 'INDEPENDENT') }).catch(() => null)
     })
   }
   return { id, error }
@@ -188,39 +177,138 @@ export function useCompanySignupForm(type: CompanySignupType) {
   return { f, errors, formError, done, plans, plansStatus, turnstile, create, submit, put, text, place, fillExample, blocked, focus }
 }
 
-/** Estado e ações do cadastro do motorista independente (T-00.03: por agora só no modo de demonstração). */
+export const EMPTY_INDEPENDENT: IndependentSignupInput = {
+  name: '',
+  email: '',
+  phone: '',
+  nif: '',
+  vatRegime: 'EXEMPT',
+  iban: '',
+  vehicle: { plate: '', brand: '', model: '', manufactureYear: 0, bodyType: '', district: '', municipality: '', habitualZone: '', modelRequestNote: '' },
+  acceptedTerms: false,
+}
+
+/** Uma lista do formulário (marcas e modelos, carroçarias): a carregar, com erro, vazia ou pronta. */
+export function listState(q: { isPending: boolean; isError: boolean; data?: unknown[] }) {
+  return plansState(q)
+}
+
+/**
+ * Estado e ações do cadastro do motorista independente (T-00.03), ligado à API: os dados pessoais, o IBAN, o
+ * primeiro veículo (com as listas da API) e os termos. Sem senha nem ficheiros: o comprovativo do IBAN, o Cartão de
+ * Cidadão e o certificado de matrícula enviam-se depois de entrar, em «Complete o seu registo».
+ */
 export function useIndependentSignupForm() {
-  const qc = useQueryClient()
-  const navigate = useNavigate()
-  const [f, setF] = useState<Omit<SignupInput, 'type'>>(EMPTY)
+  const [f, setF] = useState<IndependentSignupInput>(EMPTY_INDEPENDENT)
   const [errors, setErrors] = useState<Record<string, string>>({})
+  const [formError, setFormError] = useState<string | null>(null)
+  const [done, setDone] = useState<IndependentSignupResult | null>(null)
+  const catalog = useQuery({ queryKey: qk.catalog, queryFn: endpoints.vehicleCatalog, staleTime: 60 * 60_000 })
+  const bodyTypes = useQuery({ queryKey: qk.bodyTypes, queryFn: endpoints.bodyTypes, staleTime: 24 * 60 * 60_000 })
+  const listsStatus = [listState(catalog), listState(bodyTypes)].find((x) => x !== 'ready') ?? 'ready'
   const track = useSignupTrack('INDEPENDENT')
-  const create = useAction(async () => endpoints.signupIndependent({ ...f, type: 'INDEPENDENT', trackId: await track.id() }), {
-    success: 'Conta criada: falta a validação da Via Media',
-    onSuccess: (me) => {
-      qc.clear()
-      qc.setQueryData(qk.me, me)
-      navigate(homePath(me), { replace: true })
+  const turnstile = useTurnstile()
+  /** «O meu carro não está na lista»: a marca e o modelo escrevem-se à mão e segue uma observação para a Via Media. */
+  const [manual, setManual] = useState(false)
+  const v = f.vehicle
+  const entry = catalogEntry(catalog.data, v.brand, v.model)
+  /** Marca e modelo escritos que não estão na lista: o cadastro passa e nasce o pedido de inclusão. */
+  const outOfList = !!v.brand.trim() && !!v.model.trim() && !entry
+  const categories = carCategories(entry, v.manufactureYear)
+
+  const create = useMutation({
+    mutationFn: async (body: IndependentSignupInput) =>
+      endpoints.signupIndependent(independentSignupRequest({ ...body, trackId: await track.id() }, !outOfList)),
+    onSuccess: (r) => setDone(r),
+    onError: (e) => {
+      const fields = e instanceof ApiError ? e.fieldErrors : {}
+      setErrors(fields)
+      setFormError(errorMessage(e).detail)
+      track.error(Object.keys(fields))
+      turnstile.reset()
     },
   })
-  const submit = () =>
-    create.mutate(undefined, {
-      onError: (e) => {
-        const fields = e instanceof ApiError ? e.fieldErrors : {}
-        setErrors(fields)
-        track.error(Object.keys(fields))
-      },
-    })
+
+  const submit = () => {
+    if (create.isPending) return
+    const body: IndependentSignupInput = { ...f, captchaToken: turnstile.token || undefined }
+    const local = independentSignupErrors(body)
+    if (turnstile.enabled && !turnstile.token) local.captchaToken = 'Confirme que não é um robô.'
+    setErrors(local)
+    setFormError(null)
+    if (Object.keys(local).length) {
+      setFormError('Verifique os dados assinalados.')
+      track.error(Object.keys(local))
+      return
+    }
+    create.mutate(body)
+  }
+
+  /** Muda um campo e apaga o erro dele (o resto fica até ao próximo envio). */
+  const put = <K extends keyof IndependentSignupInput>(k: K, value: IndependentSignupInput[K]) => {
+    setF((x) => ({ ...x, [k]: value }))
+    setErrors(({ [k]: _, ...rest }) => rest)
+  }
+  /** O mesmo para os campos do veículo (os erros da API vêm como `vehicle.plate`). */
+  const putVehicle = (patch: Partial<IndependentSignupInput['vehicle']>) => {
+    setF((x) => ({ ...x, vehicle: { ...x.vehicle, ...patch } }))
+    setErrors((cur) => Object.fromEntries(Object.entries(cur).filter(([k]) => !Object.keys(patch).some((p) => k === `vehicle.${p}`))))
+  }
+
+  /** Só na demonstração: dados fictícios válidos. */
   const fillExample = async () => {
     try {
-      const example = await endpoints.signupExample('INDEPENDENT')
-      setF((x) => ({ ...example, directBrand: false, password: x.password }))
+      const x = await endpoints.signupExample('INDEPENDENT')
+      setF((cur) => ({
+        ...cur,
+        name: x.name,
+        email: x.email,
+        phone: x.phone,
+        nif: x.nif,
+        vatRegime: x.vatRegime ?? 'EXEMPT',
+        iban: x.iban,
+        vehicle: {
+          ...cur.vehicle,
+          plate: x.vehicle.plate,
+          brand: x.vehicle.brand,
+          model: x.vehicle.model,
+          manufactureYear: x.vehicle.year,
+          bodyType: 'SEDAN',
+          district: x.vehicle.district,
+          municipality: x.vehicle.municipality,
+        },
+      }))
       setErrors({})
     } catch (e) {
       toast.fromError(e)
     }
   }
-  const put = (k: 'iban') => (v: string) => setF((x) => ({ ...x, [k]: v }))
-  const person = { name: f.name, email: f.email, phone: f.phone, nif: f.nif, vatRegime: f.vatRegime }
-  return { f, setF, errors, setErrors, create, submit, fillExample, put, person }
+
+  const toggleManual = (on: boolean) => {
+    setManual(on)
+    putVehicle({ brand: '', model: '', modelRequestNote: '' })
+  }
+
+  const focus = (el: HTMLElement | null) => el?.focus()
+  return {
+    manual,
+    toggleManual,
+    f,
+    errors,
+    formError,
+    done,
+    catalog,
+    bodyTypes,
+    listsStatus,
+    turnstile,
+    create,
+    submit,
+    put,
+    putVehicle,
+    fillExample,
+    focus,
+    entry,
+    outOfList,
+    categories,
+  }
 }

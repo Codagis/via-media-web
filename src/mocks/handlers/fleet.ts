@@ -13,10 +13,13 @@ import type {
   VehicleInput,
   VehicleRequest,
   FleetInvite,
+  BodyTypeOption,
+  CatalogBrand,
+  Category,
 } from '@/shared/api/types'
 import { DOC_KIND } from '@/shared/lib/format'
 import { compactIban, isEmail, isPlate, isValidIban, isValidNif, phoneProblem } from '@/shared/lib/fields'
-import { categoriesFor, MAX_AGE, modelCategories, modelsOf } from '@/shared/lib/vehicleCatalog'
+import { allModels, CAMPAIGN_CAT, categoriesFor, MAX_AGE, modelCategories, modelsOf } from '@/shared/lib/vehicleCatalog'
 import { uploadIdFor } from '@/shared/lib/fileStore'
 import { audit, getDb, newId, notify, nowIso, nowMs, org, persist, platformUsers, usersOfOrg } from '../db'
 import { Accepted, badRequest, conflict, find, forbidden, hasRole, isPlatform, requireRoles, route } from './http'
@@ -167,7 +170,7 @@ function toManualReview(doc: PlatformDocument) {
   )
 }
 
-function verifyDocument(docId: string) {
+export function verifyDocument(docId: string) {
   const doc = getDb().documents.find((x) => x.id === docId)
   if (doc && !('pendingUpload' in doc)) toManualReview(doc)
 }
@@ -177,6 +180,31 @@ export function settleStaleChecks() {
   for (const doc of getDb().documents) {
     if ((doc.status === 'UPLOADED' || doc.status === 'VERIFYING') && !('pendingUpload' in doc)) toManualReview(doc)
   }
+}
+
+/** Os tipos de carroçaria da API: envia-se o `code`; os veículos da demonstração guardam o `label`. */
+export const BODY_TYPES: BodyTypeOption[] = [
+  { code: 'SEDAN', label: 'Sedan' },
+  { code: 'HATCHBACK', label: 'Hatchback' },
+  { code: 'STATION_WAGON', label: 'Carrinha' },
+  { code: 'SUV', label: 'SUV' },
+  { code: 'MPV', label: 'Monovolume' },
+]
+
+const CAMPAIGN_ORDER: Category[] = ['STANDARD', 'GREEN', 'PLUS', 'PREMIUM']
+
+/** A lista da Uber e os modelos incluídos, no formato de `GET /vehicle-catalog`. */
+export function catalogBrands(): CatalogBrand[] {
+  const brands = new Map<string, CatalogBrand>()
+  for (const m of allModels()) {
+    const cats = new Set(m.categories.map((c) => CAMPAIGN_CAT[c]))
+    const entry = brands.get(m.brand) ?? { brand: m.brand, models: [] }
+    entry.models.push({ model: m.model, categories: CAMPAIGN_ORDER.filter((c) => cats.has(c)) })
+    brands.set(m.brand, entry)
+  }
+  return [...brands.values()]
+    .map((b) => ({ ...b, models: b.models.sort((x, y) => x.model.localeCompare(y.model, 'pt')) }))
+    .sort((a, b) => a.brand.localeCompare(b.brand, 'pt'))
 }
 
 export const fleetHandlers = [
@@ -582,7 +610,13 @@ export const fleetHandlers = [
   }),
 
   // --- lista de veículos: modelos incluídos pela Via Media e pedidos de inclusão ----------------------
-  route.get('/vehicle-catalog', () => {
+  /** Como na API (T-00.03): marcas e modelos por ordem alfabética, com as categorias de campanha de cada modelo. */
+  route.get('/vehicle-catalog', () => catalogBrands(), { auth: false }),
+
+  route.get('/vehicle-catalog/body-types', () => BODY_TYPES, { auth: false }),
+
+  /** Administração da lista (T-08.06): data da última atualização e modelos incluídos pela Via Media. */
+  route.get('/admin/vehicle-catalog', () => {
     const d = getDb()
     return { updatedAt: d.catalogUpdatedAt, extra: d.catalogExtra }
   }),

@@ -1,4 +1,4 @@
-import { isCompanyType, plansState, visibleOptions } from '@/pages/signup/container'
+import { isCompanyType, OPTIONS, plansState } from '@/pages/signup/container'
 import type { CompanySignupInput } from '@/shared/api/types'
 import { describe, expect, it } from 'vitest'
 import { companySignupErrors, companySignupRequest, signupErrorGroup } from './signup'
@@ -88,9 +88,8 @@ describe('tela de cadastro: estados e tipos de conta', () => {
     expect(plansState({ isPending: false, isError: false, data: [{}] })).toBe('ready')
   })
 
-  it('com a API real, a web só cadastra empresas (o independente é na app)', () => {
-    expect(visibleOptions('http').map((o) => o.type)).toEqual(['FLEET', 'AGENCY'])
-    expect(visibleOptions('mock').map((o) => o.type)).toContain('INDEPENDENT')
+  it('o cadastro público oferece também o motorista independente (T-00.03)', () => {
+    expect(OPTIONS.map((o) => o.type)).toEqual(['FLEET', 'INDEPENDENT', 'AGENCY'])
     expect(isCompanyType('AGENCY') && isCompanyType('FLEET')).toBe(true)
     expect(isCompanyType('INDEPENDENT')).toBe(false)
   })
