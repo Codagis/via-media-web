@@ -185,10 +185,10 @@ function validProfile(body: Partial<DriverProfile>, ownId: string | null, nifReq
 
 function pendingInvitation(token: string) {
   const inv = getDb().invitations.find((i) => i.link.endsWith(`/convite/${token}`))
-  if (!inv) throw new Problem(404, 'Convite não encontrado', 'Este link de convite não existe.', 'INVITATION_NOT_FOUND')
+  if (!inv) throw new Problem(404, 'Convite não encontrado', 'Este link de convite não existe.', 'not_found')
   if (inv.status === 'PENDING' && Date.parse(inv.expiresAt) < nowMs()) inv.status = 'EXPIRED'
-  if (inv.status === 'EXPIRED') throw conflict('Este convite expirou. Peça um novo ao gestor da frota.', 'INVITATION_EXPIRED')
-  if (inv.status === 'ACCEPTED') throw conflict('Este convite já foi usado. Entre com a sua conta.', 'INVITATION_USED')
+  if (inv.status === 'EXPIRED') throw conflict('Este link expirou. Peça um novo à frota.', 'invitation_expired')
+  if (inv.status === 'ACCEPTED') throw conflict('Este convite já foi usado. Entre com a sua conta.', 'invitation_used')
   return inv
 }
 
@@ -583,13 +583,10 @@ export const identityHandlers = [
     ({ params, body }) => {
       const inv = pendingInvitation(params.token)
       const p = validProfile({ ...body, nif: '' }, null, false)
-      // Com carro próprio, o IBAN e o comprovativo vão logo para a frota validar.
+      // Como na API: com carro próprio, o IBAN fica PENDING para a frota validar; o comprovativo envia-se depois de entrar.
       const ownCar = !!body.ownCar
-      if (ownCar && (!isValidIban(compactIban(String(body.iban ?? ''))) || !String(body.ibanProofName ?? '').trim()))
-        throw badRequest('Verifique o IBAN e o comprovativo.', {
-          ...(!isValidIban(compactIban(String(body.iban ?? ''))) ? { iban: 'IBAN inválido.' } : {}),
-          ...(!String(body.ibanProofName ?? '').trim() ? { ibanProofName: 'Anexe o comprovativo bancário.' } : {}),
-        })
+      const iban = compactIban(String(body.iban ?? ''))
+      if (ownCar && !isValidIban(iban)) throw badRequest('Verifique o IBAN.', { iban: 'IBAN inválido: confira as letras e os algarismos.' })
       const { vatRegime: _vat, ...profile } = p
       void _vat
       const driver: User = {
@@ -602,10 +599,9 @@ export const identityHandlers = [
         signedUp: true,
         ownCar,
       }
+      if (ownCar) Object.assign(driver, { iban, ibanProofName: null, ibanStatus: 'PENDING' })
       getDb().users.push(driver)
-      if (ownCar) requestDriverIban(driver, String(body.iban), String(body.ibanProofName).trim())
       inv.status = 'ACCEPTED'
-      setSession(driver.id)
       notify(
         usersOfOrg(inv.fleetOrgId, ['FLEET_MANAGER']),
         'Novo motorista na frota',
@@ -613,7 +609,8 @@ export const identityHandlers = [
         '/fleet/drivers',
       )
       audit(driver.name, 'invitation.accept', `invitation/${inv.id}`, { status: 'PENDING' }, { status: 'ACCEPTED' })
-      return toCurrentUser(driver)
+      // Sem sessão, como na API: a pessoa define a senha pelo e-mail e só depois entra.
+      return { organizationId: inv.fleetOrgId, approval: 'APPROVED', activationEmail: driver.email }
     },
     { auth: false },
   ),

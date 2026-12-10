@@ -111,13 +111,13 @@ const invitedBy = (i: AccountInvite) => (i.agencyOrgId ? (getDb().orgs.find((o) 
 
 function openInvite(token: string) {
   const i = getDb().accountInvites.find((x) => x.link.endsWith(`/ativar/${token}`))
-  if (!i) throw new Problem(404, 'Convite não encontrado', 'Este link de ativação não existe.', 'INVITATION_NOT_FOUND')
+  if (!i) throw new Problem(404, 'Convite não encontrado', 'Este link de ativação não existe.', 'not_found')
   const status = inviteStatus(i)
   const by = invitedBy(i)
   if (status === 'EXPIRED')
-    throw conflict(by ? `Este link expirou. Peça um novo a ${by}.` : 'Este link expirou. Peça um novo à Via Media.', 'INVITATION_EXPIRED')
-  if (status === 'CANCELLED') throw conflict('Este convite foi cancelado pela Via Media.', 'INVITATION_CANCELLED')
-  if (status === 'ACCEPTED') throw conflict('Esta conta já foi ativada. Entre com ela.', 'INVITATION_USED')
+    throw conflict(by ? `Este link expirou. Peça um novo a ${by}.` : 'Este link expirou. Peça um novo à Via Media.', 'invitation_expired')
+  if (status === 'CANCELLED') throw conflict('Este convite foi cancelado pela Via Media.', 'invitation_cancelled')
+  if (status === 'ACCEPTED') throw conflict('Esta conta já foi ativada. Entre com ela.', 'invitation_used')
   return i
 }
 
@@ -525,16 +525,19 @@ export const signupHandlers = [
       const d = getDb()
       const i = openInvite(params.token)
       const { profile, errors } = checkProfile({ name: body.name, phone: body.phone, email: i.email, nif: '' }, null, false)
-      if (errors.email) throw conflict('Já existe uma conta com este e-mail. Entre com ela.', 'EMAIL_TAKEN')
+      if (errors.email) throw conflict('Já existe uma conta com este e-mail. Entre com ela.', 'conflict')
       const companyEmail = String(body.companyEmail ?? '').trim()
       const address = String(body.address ?? '').trim()
       const postalCode = String(body.postalCode ?? '').trim()
+      const district = String(body.district ?? '').trim()
+      const municipality = String(body.municipality ?? '').trim()
       if (i.kind !== 'TEAM') {
         if (!isEmail(companyEmail)) errors.companyEmail = 'E-mail inválido.'
         if (address.length < 5) errors.address = 'Indique a morada.'
         if (!isPostalCode(postalCode)) errors.postalCode = 'Use o formato 1234-567.'
+        if (!district) errors.district = 'Indique o distrito.'
+        if (!municipality) errors.municipality = 'Indique o concelho.'
       }
-      if (passwordProblem(body.password)) errors.password = passwordProblem(body.password)
       if (Object.keys(errors).length) throw badRequest('Verifique os dados.', errors)
 
       let user: User
@@ -555,10 +558,10 @@ export const signupHandlers = [
       } else {
         const kind = COMPANY_KIND[i.kind]
         if (d.orgs.some((o) => o.type === kind.orgType && o.nif === i.nif))
-          throw conflict('Já existe uma empresa com este NIF. Fale com a Via Media.', 'NIF_TAKEN')
+          throw conflict('Já existe uma empresa com este NIF. Fale com a Via Media.', 'conflict')
         // Foi a Via Media (ou, no instalador, a empresa de publicidade) que criou a empresa: a conta nasce aprovada.
         // O IBAN continua a passar pela validação.
-        user = createAccount(
+        const account = createAccount(
           kind.signup,
           {
             name: i.companyName,
@@ -572,7 +575,9 @@ export const signupHandlers = [
             installerFor: i.agencyOrgId ? [i.agencyOrgId] : undefined,
           },
           profile,
-        ).user
+        )
+        Object.assign(account.org, { district, municipality })
+        user = account.user
         const area = kind.orgType === 'FLEET' ? '/fleet/company' : kind.orgType === 'AGENCY' ? '/agency/company' : null
         if (area)
           notify(
@@ -582,9 +587,7 @@ export const signupHandlers = [
             area,
           )
       }
-      user.demoPassword = String(body.password)
       i.status = 'ACCEPTED'
-      setSession(user.id)
       notify(
         [i.createdById],
         'Conta ativada',
@@ -592,7 +595,8 @@ export const signupHandlers = [
         i.kind === 'INSTALLER' ? '/agency/installers' : '/admin/users',
       )
       audit(user.name, 'account_invite.accept', `account_invite/${i.id}`, { status: 'PENDING' }, { status: 'ACCEPTED', userId: user.id })
-      return toCurrentUser(user)
+      // Sem sessão, como na API: a pessoa define a senha pelo e-mail e só depois entra.
+      return { organizationId: user.orgId, approval: 'APPROVED', activationEmail: user.email }
     },
     { auth: false },
   ),

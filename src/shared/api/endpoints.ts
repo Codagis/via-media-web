@@ -33,6 +33,7 @@ import type {
   BrandPayment,
   DriverPayment,
   FleetDriverSignup,
+  InvitationAcceptResult,
   ServicePackage,
   VehicleCatalogInfo,
   BodyTypeOption,
@@ -236,11 +237,11 @@ export const endpoints = {
   myProfile: () => api.get<DriverProfile>('/me/profile'),
   updateMyProfile: (body: DriverProfile) => api.put<DriverProfile>('/me/profile', body),
   invitation: (token: string) => api.get<{ fleetName: string; contact: string }>(`/invitations/${token}`),
-  acceptInvitation: (token: string, body: FleetDriverSignup) => api.post<CurrentUser>(`/invitations/${token}/accept`, body),
+  acceptInvitation: (token: string, body: FleetDriverSignup) => api.post<InvitationAcceptResult>(`/invitations/${token}/accept`, body),
   /** `invitedBy`: a empresa de publicidade que cadastrou o instalador (nas outras contas, null: foi a Via Media). */
   accountInvite: (token: string) =>
     api.get<Pick<AccountInvite, 'kind' | 'roles' | 'companyName' | 'name' | 'email' | 'phone'> & { invitedBy: string | null }>(`/account-invites/${token}`),
-  activateAccount: (token: string, body: AccountActivationInput) => api.post<CurrentUser>(`/account-invites/${token}/accept`, body),
+  activateAccount: (token: string, body: AccountActivationInput) => api.post<InvitationAcceptResult>(`/account-invites/${token}/accept`, body),
   notifications: () => api.get<Notification[]>('/notifications'),
   readAllNotifications: () => api.post('/notifications/read-all'),
   clock: () => api.get<ClockState>('/mock/clock'),
