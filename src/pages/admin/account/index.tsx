@@ -332,7 +332,7 @@ function StatusModal({ target, onClose }: { target: { user: AdminUser; status: U
     <Modal
       open={!!target}
       onClose={close}
-      title={target ? `${{ ACTIVE: 'Reativar', SUSPENDED: 'Suspender', BLOCKED: 'Bloquear' }[target.status]} ${target.user.name}` : ''}
+      title={target ? `${{ ACTIVE: 'Reativar', SUSPENDED: 'Suspender', BLOCKED: 'Bloquear', CLOSED: 'Encerrar' }[target.status]} ${target.user.name}` : ''}
       footer={
         <Button variant={target?.status === 'ACTIVE' ? 'primary' : 'danger'} loading={act.isPending} onClick={() => act.mutate(undefined)}>
           Confirmar

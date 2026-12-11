@@ -9,6 +9,7 @@ import { fleetHandlers, storageHandlers } from './handlers/fleet'
 import { identityHandlers } from './handlers/identity'
 import { installationHandlers } from './handlers/installation'
 import { paymentHandlers } from './handlers/payment'
+import { profileHandlers } from './handlers/profile'
 import { route } from './handlers/http'
 import { signupHandlers } from './handlers/signup'
 import { planHandlers } from './handlers/plans'
@@ -28,6 +29,7 @@ const resetHandler = route.post(
 const handlers = [
   resetHandler,
   ...identityHandlers,
+  ...profileHandlers,
   ...signupHandlers,
   ...planHandlers,
   ...fleetHandlers,

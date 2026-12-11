@@ -2,16 +2,16 @@ import { AccountAlertBanner } from '@/components/account/AccountAlerts'
 import { AccountNotice } from '@/components/account/AccountNotice'
 import { API_MODE } from '@/shared/api/client'
 import { endpoints, qk } from '@/shared/api/endpoints'
-import { logout as oidcLogout } from '@/shared/auth/oidc'
+import { logout as oidcLogout, type EndReason } from '@/shared/auth/oidc'
 import { useMe } from '@/shared/auth/session'
 import { useClock, useNow } from '@/shared/lib/clock'
 import { dateTime, relative, ROLE } from '@/shared/lib/format'
 import { toast, confirmAction } from '@/shared/ui/feedback'
 import { cn, Logo } from '@/shared/ui/kit'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, Clock, FastForward, LogOut, Menu, RotateCcw, Undo2, Users, X } from 'lucide-react'
+import { Bell, CircleUserRound, Clock, FastForward, LogOut, Menu, RotateCcw, Undo2, Users, X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 
 export interface NavItem {
   to: string
@@ -24,15 +24,22 @@ export interface NavItem {
   badge?: number
 }
 
+/** O meu perfil (T-01.01) dentro da área aberta: /agency/perfil, /driver/perfil… */
+export function useProfilePath() {
+  const { pathname } = useLocation()
+  return `/${pathname.split('/')[1]}/perfil`
+}
+
+/** Termina a sessão e volta ao login, com o motivo (ex.: `sessoes-terminadas`) quando há um. */
 export function useLogout() {
   const qc = useQueryClient()
   const navigate = useNavigate()
-  return async () => {
+  return async (reason?: EndReason) => {
     // API real: termina a sessão também no Keycloak (volta à página de login).
-    if (API_MODE === 'http') return oidcLogout()
+    if (API_MODE === 'http') return oidcLogout(reason)
     await endpoints.logout().catch(() => null)
     qc.clear()
-    navigate('/login', { replace: true })
+    navigate(reason ? `/login?motivo=${reason}` : '/login', { replace: true })
   }
 }
 
@@ -302,6 +309,7 @@ export function NavCount({ n, className }: { n: number; className?: string }) {
 export function DesktopShell({ nav, areaLabel }: { nav: NavItem[]; areaLabel: string }) {
   const { data: me } = useMe()
   const logout = useLogout()
+  const profilePath = useProfilePath()
   const [mobileOpen, setMobileOpen] = useState(false)
   const problems = useOpenProblems(nav)
   const label = me?.whiteLabel
@@ -369,9 +377,18 @@ export function DesktopShell({ nav, areaLabel }: { nav: NavItem[]; areaLabel: st
           <div className="truncate text-[12px] text-white/60">
             {me.teamRole ?? ROLE[me.roles[0]]} · {me.orgName}
           </div>
-          <button onClick={logout} className="mt-2 flex items-center gap-1.5 text-[12px] font-semibold text-turquoise hover:text-white">
-            <LogOut className="size-3.5" /> Terminar sessão
-          </button>
+          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+            <Link
+              to={profilePath}
+              onClick={() => setMobileOpen(false)}
+              className="flex items-center gap-1.5 text-[12px] font-semibold text-turquoise hover:text-white"
+            >
+              <CircleUserRound className="size-3.5" /> O meu perfil
+            </Link>
+            <button onClick={() => logout()} className="flex items-center gap-1.5 text-[12px] font-semibold text-turquoise hover:text-white">
+              <LogOut className="size-3.5" /> Terminar sessão
+            </button>
+          </div>
         </div>
       )}
     </div>
@@ -409,6 +426,7 @@ export function MobileShell({ nav }: { nav: NavItem[] }) {
   const { data: me } = useMe()
   const problems = useOpenProblems(nav)
   const logout = useLogout()
+  const profilePath = useProfilePath()
   return (
     <div className="min-h-screen bg-[#e9edf5]">
       <div className="phone-frame mx-auto flex min-h-screen max-w-[480px] flex-col bg-surface shadow-[0_0_0_1px_rgba(4,20,45,.06)]">
@@ -417,7 +435,14 @@ export function MobileShell({ nav }: { nav: NavItem[] }) {
             <Logo variant="inverse" className="h-7 w-auto" />
             <div className="flex items-center gap-1">
               <NotificationsBell dark />
-              <button onClick={logout} className="grid size-9 place-items-center rounded-lg text-white/80 hover:bg-white/10" aria-label="Terminar sessão">
+              <Link to={profilePath} className="grid size-9 place-items-center rounded-lg text-white/80 hover:bg-white/10" aria-label="O meu perfil">
+                <CircleUserRound className="size-[18px]" />
+              </Link>
+              <button
+                onClick={() => logout()}
+                className="grid size-9 place-items-center rounded-lg text-white/80 hover:bg-white/10"
+                aria-label="Terminar sessão"
+              >
                 <LogOut className="size-[18px]" />
               </button>
             </div>
