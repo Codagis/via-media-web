@@ -15,19 +15,27 @@ export function useAuthCallbackPage() {
   const { search } = useLocation()
   const [failure, setFailure] = useState<string | null>(null)
   useEffect(() => {
+    // Em desenvolvimento o React corre o efeito duas vezes: a corrida descartada não limpa a cache nem mostra o
+    // CancelledError do pedido que a outra cancela.
+    let active = true
     completeLogin(search)
       .then(async ({ returnTo, signedIn }) => {
+        if (!active) return
         // Verificação silenciosa sem sessão: reabre a página pedida, que já não volta a verificar.
         if (!signedIn) return navigate(returnTo, { replace: true, state: { sessionChecked: true } })
         qc.clear()
         // Erros de conta (sem conta, suspensa, sem segundo fator) são tratados pela sessão: terminam ou repetem o login.
         const me = await qc.fetchQuery({ queryKey: qk.me, queryFn: endpoints.me })
+        if (!active) return
         const target = ENTRY_PAGES.includes(returnTo.split('?')[0]) ? homePath(me) : returnTo
         navigate(target, { replace: true })
       })
       .catch((e: unknown) => {
-        if (e instanceof Error && !('problem' in e)) setFailure(e.message)
+        if (active && e instanceof Error && !('problem' in e)) setFailure(e.message)
       })
+    return () => {
+      active = false
+    }
   }, [search, qc, navigate])
   return { failure }
 }
