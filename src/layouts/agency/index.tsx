@@ -14,6 +14,7 @@ import CampaignDashboardPage from '@/pages/common/campaign-dashboard'
 import ReportPage from '@/pages/common/campaign-report'
 import ProblemPage from '@/pages/common/problem'
 import ProblemsPage from '@/pages/common/problems'
+import ProfilePage from '@/pages/common/profile'
 import { Banknote, Building2, CreditCard, Layers, Megaphone, MessageSquareWarning, Plus, SlidersHorizontal, Store, Wrench } from 'lucide-react'
 import { Navigate, Route, Routes } from 'react-router'
 import { useAgencyArea } from './container'
@@ -62,6 +63,7 @@ export default function AgencyArea() {
         <Route path="plan" element={<PlanPage />} />
         <Route path="company" element={<CompanyPage />} />
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="perfil" element={<ProfilePage />} />
         <Route path="campaigns" element={<CampaignsPage />} />
         <Route path="campaigns/new" element={<CampaignFormPage />} />
         <Route path="campaigns/:id/edit" element={<CampaignFormPage />} />

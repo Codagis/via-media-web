@@ -14,6 +14,7 @@ export const PERSON: Record<User['status'], [string, Tone]> = {
   ACTIVE: ['Ativo', 'green'],
   SUSPENDED: ['Suspenso', 'amber'],
   BLOCKED: ['Bloqueado', 'red'],
+  CLOSED: ['Encerrado', 'neutral'],
 }
 
 /** Estado e ações de AccountPage. */

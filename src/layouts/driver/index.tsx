@@ -1,6 +1,7 @@
 import { MobileShell } from '@/components/layout/chrome'
 import ProblemPage from '@/pages/common/problem'
 import ProblemsPage from '@/pages/common/problems'
+import ProfilePage from '@/pages/common/profile'
 import DriverCampaign from '@/pages/driver/campaign'
 import DriverCampaigns from '@/pages/driver/campaigns'
 import DriverHome from '@/pages/driver/home'
@@ -35,6 +36,7 @@ export default function DriverArea() {
         <Route path="problems" element={<ProblemsPage base="/driver" />} />
         <Route path="problems/:kind/:id" element={<ProblemPage base="/driver" />} />
         <Route path="profile" element={<DriverData />} />
+        <Route path="perfil" element={<ProfilePage />} />
         <Route path="*" element={<Navigate to="/driver" replace />} />
       </Route>
     </Routes>

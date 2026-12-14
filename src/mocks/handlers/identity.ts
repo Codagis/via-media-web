@@ -47,6 +47,7 @@ export function toCurrentUser(u: User): CurrentUser {
     status: u.status,
     statusReason: u.statusReason ?? null,
     termsAcceptanceRequired: !!u.termsAcceptanceRequired,
+    phone: u.phone,
     ...(isTeam(u)
       ? { perms: effectivePerms(u), teamRole: u.perms ? `${teamRoleOf(u)?.name ?? 'Cargo'} (personalizado)` : (teamRoleOf(u)?.name ?? 'Personalizado') }
       : {}),

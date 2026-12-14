@@ -2,6 +2,7 @@ import { PAY, RECEIVE } from '@/components/fleet/area'
 import { DesktopShell } from '@/components/layout/chrome'
 import ProblemPage from '@/pages/common/problem'
 import ProblemsPage from '@/pages/common/problems'
+import ProfilePage from '@/pages/common/profile'
 import FleetCampaignDetail from '@/pages/fleet/campaign'
 import FleetCampaigns from '@/pages/fleet/campaigns'
 import CompanyPage from '@/pages/fleet/company'
@@ -57,6 +58,7 @@ export default function FleetArea() {
         <Route path="repasses" element={<Navigate to={PAY} replace />} />
         <Route path="repasses/:id" element={<OldRepasse />} />
         <Route path="company" element={<CompanyPage />} />
+        <Route path="perfil" element={<ProfilePage />} />
         <Route path="*" element={<Navigate to="/fleet" replace />} />
       </Route>
     </Routes>
