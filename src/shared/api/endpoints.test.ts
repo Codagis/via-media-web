@@ -23,3 +23,16 @@ describe('problemas com pagamentos', () => {
     expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/payment-issues\?kind=PAYOUT&page=0&size=100$/)
   })
 })
+
+describe('lista de campanhas da agência', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('lê a página da API, pedindo a maior que ela aceita', async () => {
+    const body = { content: [{ id: 'c1', title: 'Primavera' }], page: 0, size: 100, totalElements: 1, totalPages: 1 }
+    const fetchMock = vi.fn(async (..._args: unknown[]) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    const page = await endpoints.agencyCampaigns()
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/campaigns\?page=0&size=100$/)
+    expect(page.content.map((c) => c.id)).toEqual(['c1'])
+  })
+})

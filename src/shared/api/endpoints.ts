@@ -63,6 +63,7 @@ import type {
   AdminOverview,
   AuditEntry,
   Campaign,
+  CampaignSummary,
   CampaignDashboard,
   CampaignInput,
   CampaignReport,
@@ -161,6 +162,8 @@ export const qk = {
   documents: (ownerId?: string) => ['documents', ownerId ?? 'all'] as const,
   inventory: ['inventory'] as const,
   campaigns: ['campaigns'] as const,
+  /** A lista da agência: começa por `campaigns`, por isso refresca com as outras listas de campanhas. */
+  agencyCampaigns: ['campaigns', 'agency'] as const,
   campaign: (id: string) => ['campaigns', id] as const,
   eligible: (id: string) => ['campaigns', id, 'eligible'] as const,
   dashboard: (id: string) => ['campaigns', id, 'dashboard'] as const,
@@ -340,6 +343,8 @@ export const endpoints = {
   // campanhas
   quote: (input: PricingQuoteInput) => api.post<PricingQuote>('/pricing/quote', input),
   campaigns: () => api.get<Campaign[]>('/campaigns'),
+  /** A lista da agência (T-02.01): a API devolve uma página, da mais recente para a mais antiga; pede a maior (100). */
+  agencyCampaigns: (query: { page?: number; size?: number } = {}) => api.page<CampaignSummary>('/campaigns', { size: MAX_PAGE_SIZE, ...query }),
   campaign: (id: string) => api.get<Campaign>(`/campaigns/${id}`),
   createCampaign: (body: CampaignInput) => api.post<Campaign>('/campaigns', body),
   updateCampaign: (id: string, body: CampaignInput & { version: number }) => api.put<Campaign>(`/campaigns/${id}`, body),

@@ -1,5 +1,5 @@
 import { ListToolbar, SearchBox } from '@/components/common/listTools'
-import { CAMPAIGN_STATUS, campaignName, date, money, monthlyAmount, num } from '@/shared/lib/format'
+import { CAMPAIGN_STATUS, campaignName, date, money, num } from '@/shared/lib/format'
 import { BrandLogo, Button, Card, Empty, ErrorBox, Loading, PageHeader, Progress, Stat, StatusBadge, Tabs } from '@/shared/ui/kit'
 import { CalendarClock, Car, ChevronRight, Gauge, Megaphone, Plus, UserX } from 'lucide-react'
 import { Link } from 'react-router'
@@ -52,7 +52,7 @@ export default function CampaignsPage() {
             ]}
           />
           <ListToolbar>
-            <SearchBox value={q} onChange={setQ} placeholder="Marca, campanha ou zona" />
+            <SearchBox value={q} onChange={setQ} placeholder="Marca ou campanha" />
           </ListToolbar>
         </>
       )}
@@ -82,14 +82,14 @@ export default function CampaignsPage() {
         {list.map((c) => (
           <Link key={c.id} to={c.status === 'DRAFT' ? `/agency/campaigns/${c.id}/edit` : `/agency/campaigns/${c.id}`}>
             <Card className="group flex flex-col gap-4 p-5 transition-shadow hover:shadow-md md:flex-row md:items-center">
-              <BrandLogo src={c.logoUrl} name={c.advertiserName} color={c.brandColor} />
+              <BrandLogo src={c.logoUrl} name={c.advertiserName} color={c.brandColor ?? undefined} />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="text-[16px] font-semibold text-navy">{campaignName(c)}</h3>
                   <StatusBadge map={CAMPAIGN_STATUS} value={c.status} />
                 </div>
                 <p className="mt-1 text-[13px] text-muted">
-                  {date(c.startsOn)} → {date(c.endsOn)} · {c.targetZone} · {money(monthlyAmount(c))} + IVA por mês em cada veículo
+                  {date(c.startsOn)} → {date(c.endsOn)} · {money(c.monthlyAmount)} + IVA por mês em cada veículo
                 </p>
               </div>
               <div className="w-full md:w-56">
