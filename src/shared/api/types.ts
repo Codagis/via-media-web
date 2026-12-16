@@ -1574,6 +1574,18 @@ export interface Notification {
   read: boolean
 }
 
+/** A caixa de notificações (T-01.02): a página pedida e o total de não lidas, que é o número do sino. */
+export interface NotificationInbox extends Page<Notification> {
+  unread: number
+}
+
+/** Filtro da caixa: só as não lidas e a página (a começar em 0). */
+export interface NotificationQuery {
+  unreadOnly?: boolean
+  page?: number
+  size?: number
+}
+
 export interface AdminOverview {
   pendingAccounts: number
   vehicleRequests: number
