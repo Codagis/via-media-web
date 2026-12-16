@@ -17,6 +17,7 @@ import TeamPage from '@/pages/admin/team'
 import UsersPage from '@/pages/admin/users'
 import VehicleCatalogPage from '@/pages/admin/vehicles'
 import ProblemPage from '@/pages/common/problem'
+import NotificationsPage from '@/pages/common/notifications'
 import ProfilePage from '@/pages/common/profile'
 import type { CurrentUser, Role } from '@/shared/api/types'
 import { hasAnyRole } from '@/shared/auth/session'
@@ -98,8 +99,9 @@ export default function AdminArea() {
   return (
     <Routes>
       <Route element={<DesktopShell nav={menu} areaLabel="Administração" />}>
-        {/* O meu perfil: para toda a equipa, qualquer que seja o cargo. */}
+        {/* O meu perfil e as notificações: para toda a equipa, qualquer que seja o cargo. */}
         <Route path="perfil" element={<ProfilePage />} />
+        <Route path="notificacoes" element={<NotificationsPage />} />
         <Route element={<AreaGuard first={menu[0]?.to ?? '/admin'} />}>
           <Route index element={<Overview />} />
           <Route path="accounts" element={<Accounts />} />
