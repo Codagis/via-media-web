@@ -1,4 +1,4 @@
-import { API_MODE, api, download } from './client'
+import { API_MODE, MAX_PAGE_SIZE, api, download } from './client'
 import type {
   UploadSlot,
   UploadedFile,
@@ -178,6 +178,8 @@ export const qk = {
   myOrg: ['my-org'] as const,
   finance: ['finance'] as const,
   issues: ['payment-issues'] as const,
+  /** Contador do menu: começa por `issues`, por isso refresca sempre que a lista é invalidada. */
+  openIssues: ['payment-issues', 'open'] as const,
   admin: ['admin'] as const,
 }
 
@@ -364,8 +366,14 @@ export const endpoints = {
   markBrandPaymentsPaid: (ids: string[], proofName: string) => api.post<{ count: number }>('/brand/payments/batch-paid', { ids, proofName }),
   /** Quem recebeu reporta um problema com um pagamento já pago; quem pagou é avisado. */
   reportPaymentIssue: (body: { kind: IssueKind; id: string; reason: PaymentIssueReason; note?: string }) => api.post<PaymentIssueRow>('/payment-issues', body),
-  /** Problemas: as conversas sobre pagamentos já pagos. */
-  paymentIssues: () => api.get<PaymentIssueRow[]>('/payment-issues'),
+  /**
+   * Problemas: as conversas sobre pagamentos já pagos. A API devolve uma página e filtra por `resolved` (só os
+   * resolvidos ou só os por resolver) e `kind`; por omissão pede a página maior (100).
+   */
+  paymentIssues: (query: { resolved?: boolean; kind?: IssueKind; page?: number; size?: number } = {}) =>
+    api.page<PaymentIssueRow>('/payment-issues', { size: MAX_PAGE_SIZE, ...query }),
+  /** Quantos problemas estão por resolver: pede uma página de 1 e lê o total. */
+  openPaymentIssuesCount: () => api.page<PaymentIssueRow>('/payment-issues', { resolved: false, size: 1 }).then((p) => p.totalElements),
   paymentIssue: (kind: string, id: string) => api.get<PaymentIssueRow>(`/payment-issues/${kind}/${id}`),
   sendIssueMessage: (kind: string, id: string, text: string, attachmentName?: string) =>
     api.post<PaymentIssueRow>(`/payment-issues/${kind}/${id}/messages`, { text, attachmentName }),
