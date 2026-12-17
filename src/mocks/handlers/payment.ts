@@ -9,6 +9,7 @@ import type {
   PaymentBatch,
   PaymentCampaign,
   PaymentIssue,
+  PaymentIssueDetail,
   PaymentIssueRow,
   PaymentProof,
   PayoutRequest,
@@ -21,8 +22,8 @@ import { isValidIban } from '../domain/fiscal'
 import { installmentAmount, installmentDates, installmentPeriod, payoutEligibility, vatOf } from '../domain/payout'
 import { canTransition, PAYOUT } from '../domain/stateMachine'
 import { toCsv, toSepaXml } from '../domain/sepa'
-import { uploadIdFor } from '@/shared/lib/fileStore'
-import { badRequest, conflict, find, forbidden, hasRole, pageOf, Raw, requireRoles, round2, route } from './http'
+import { uploadIdFor, uploadNameFor } from '@/shared/lib/fileStore'
+import { badRequest, conflict, find, forbidden, hasRole, notFound, pageOf, Problem, Raw, requireRoles, round2, route } from './http'
 import { driverPayments } from './fleet'
 
 const DAY = 86_400_000
@@ -269,8 +270,6 @@ interface IssueInfo {
   payerName: string
   receiverUsers: string[]
   payerUsers: string[]
-  receiverPayLink: string
-  payerPayLink: string
 }
 
 const PLATFORM_ISSUE_ROLES = ['PLATFORM_FINANCE', 'PLATFORM_ADMIN'] as const
@@ -311,16 +310,12 @@ function issueInfo(kind: string, id: string): IssueInfo {
       payerName: p.payerName,
       receiverUsers: beneficiaryUsers(p),
       payerUsers: byAgency ? usersOfOrg(c.agencyOrgId) : platformIssueUsers(),
-      receiverPayLink: receiveLink(p, 'received'),
-      payerPayLink: `${byAgency ? '/agency/payments/pay' : '/admin/payments/pay'}/${c.id}?tab=paid`,
     }
   }
   if (kind === 'REPASSE') {
     // O repasse não é um registo próprio: o problema fica guardado pela chave do repasse.
     const { x, fleetOrgId } = findRepasse(id)
     const managers = usersOfOrg(fleetOrgId).filter((u) => (d.users.find((k) => k.id === u)?.roles as string[] | undefined)?.includes('FLEET_MANAGER'))
-    const driver = d.users.find((u) => u.id === x.driverId)
-    const ownCar = driver?.orgId === fleetOrgId
     const item: IssueItem = {
       id,
       status: x.paidAt ? 'PAID' : 'PENDING',
@@ -347,8 +342,6 @@ function issueInfo(kind: string, id: string): IssueInfo {
       payerName: org(fleetOrgId).name,
       receiverUsers: [x.driverId],
       payerUsers: managers,
-      receiverPayLink: ownCar ? '/driver/profile' : `/driver/payments/${x.campaignId}?tab=received`,
-      payerPayLink: `/fleet/payments/pay/${x.campaignId}?tab=paid`,
     }
   }
   if (kind !== 'RECEIVABLE') throw badRequest('Tipo de pagamento inválido.')
@@ -369,8 +362,6 @@ function issueInfo(kind: string, id: string): IssueInfo {
     payerName: r.fromName,
     receiverUsers: brandLeg ? usersOfOrg(c.agencyOrgId) : platformIssueUsers(),
     payerUsers: brandLeg ? (c.advertiserOrgId ? usersOfOrg(c.advertiserOrgId) : []) : usersOfOrg(c.agencyOrgId),
-    receiverPayLink: brandLeg ? `/agency/payments/receive/${c.id}?tab=received` : `/admin/payments/receive/${c.id}?tab=received`,
-    payerPayLink: brandLeg ? `/brand/payments/pay/${c.id}?tab=paid` : `/agency/payments/pay/${c.id}?tab=paid`,
   }
 }
 
@@ -406,11 +397,14 @@ function issueStatus(i: PaymentIssue): IssueStatus {
   return 'OPEN'
 }
 
+/** A linha de Problemas como a API a devolve (PaymentIssueDto): plana, sem as mensagens nem o link do pagamento. */
 function issueRow(user: User, t: IssueInfo): PaymentIssueRow {
   const issue = t.item.issue!
   const me = sideOf(user, t)!
   const msgs = issue.messages ?? []
+  const escalated = msgs.find((m) => m.event === 'ESCALATED')
   return {
+    issueId: `${t.kind}-${t.item.id}`,
     kind: t.kind,
     id: t.item.id,
     campaignId: t.campaignId,
@@ -423,11 +417,41 @@ function issueRow(user: User, t: IssueInfo): PaymentIssueRow {
     platformIsParty: t.receiver === 'PLATFORM' || t.payer === 'PLATFORM',
     status: issueStatus(issue),
     targetStatus: t.item.status,
+    reason: issue.reason,
+    note: issue.note ?? null,
+    openedBy: issue.openedBy ?? 'REPORTER',
+    openedByName: issue.byName,
+    openedAt: issue.at,
+    escalatedAt: issue.escalatedAt ?? null,
+    escalatedByName: issue.escalatedBy ?? escalated?.byName ?? null,
+    resolvedAt: issue.resolvedAt ?? null,
+    resolvedByName: issue.resolvedBy ?? null,
+    resolutionNote: issue.resolutionNote ?? null,
     lastAt: msgs.length ? msgs[msgs.length - 1].at : issue.at,
-    paymentLink: me === 'REPORTER' ? t.receiverPayLink : me === 'PAYER' ? t.payerPayLink : null,
-    issue: { ...issue, messages: msgs },
   }
 }
+
+/** O problema aberto na conversa, como a API o devolve (PaymentIssueDetailDto): a linha e as mensagens à parte. */
+function issueDetail(user: User, t: IssueInfo): PaymentIssueDetail {
+  return {
+    issue: issueRow(user, t),
+    messages: (t.item.issue!.messages ?? []).map((m) => ({
+      id: m.id,
+      at: m.at,
+      byName: m.byName,
+      side: m.side,
+      // Como na API: uma mensagem só com o ficheiro aparece com este texto.
+      text: m.text || (m.fileId || m.attachmentName ? 'Enviou um anexo.' : ''),
+      fileId: m.fileId ?? null,
+      event: m.event ?? null,
+    })),
+  }
+}
+
+/** Regra de negócio não cumprida (422), com o campo em causa, como a API. */
+const issueRule = (field: string, detail: string) => new Problem(422, 'Regra de negócio não cumprida', detail, 'domain_rule_violation', { [field]: detail })
+
+const issueNotFound = () => notFound('Problema')
 
 /** Todos os pagamentos com problema que o utilizador pode ver. */
 function visibleIssues(user: User) {
@@ -438,14 +462,6 @@ function visibleIssues(user: User) {
     ...Object.keys(d.repasseIssues ?? {}).map((k) => issueInfo('REPASSE', k)),
   ]
   return all.filter((t) => sideOf(user, t))
-}
-
-/** O texto da mensagem: obrigatório, até 2000 caracteres. */
-function messageText(v: unknown) {
-  const text = String(v ?? '').trim()
-  if (!text) throw badRequest('Escreva a mensagem.', { text: 'Escreva a mensagem.' })
-  if (text.length > 2000) throw badRequest('A mensagem é demasiado longa.', { text: 'Até 2000 caracteres.' })
-  return text
 }
 
 const pushMessage = (i: PaymentIssue, m: Omit<IssueMessage, 'id'>) => {
@@ -976,19 +992,21 @@ export const paymentHandlers = [
 
   route.get('/payment-issues/:kind/:id', ({ user, params }) => {
     const t = issueInfo(params.kind, params.id)
-    if (!t.item.issue || !sideOf(user, t)) throw forbidden()
-    return issueRow(user, t)
+    if (!t.item.issue || !sideOf(user, t)) throw issueNotFound()
+    return issueDetail(user, t)
   }),
 
   route.post('/payment-issues', ({ user, body, now }) => {
     const t = issueInfo(String(body.kind), String(body.id))
-    if (!inParty(user, t.receiver)) throw forbidden()
+    if (!inParty(user, t.receiver)) throw issueNotFound()
     // Pago, ou indicado como pago pela agência e à espera da confirmação (o dinheiro pode não ter chegado).
     const declared = t.kind === 'RECEIVABLE' && !!(t.item as { declaredPaidAt?: string | null }).declaredPaidAt
     if (t.item.status !== 'PAID' && !declared) throw conflict('Só se reporta um problema depois de o pagamento ser feito.')
-    if (!['NOT_RECEIVED', 'WRONG_AMOUNT', 'OTHER'].includes(body.reason)) throw badRequest('Escolha o problema.')
+    if (!body.reason) throw badRequest('Escolha o problema.', { reason: 'Escolha o problema.' })
+    if (!['NOT_RECEIVED', 'WRONG_AMOUNT', 'OTHER'].includes(body.reason)) throw issueRule('reason', 'Escolha: não recebi, valor diferente ou outro.')
     const note = String(body.note ?? '').trim() || undefined
-    if (body.reason === 'OTHER' && !note) throw badRequest('Descreva o problema.', { note: 'Descreva o problema.' })
+    if (note && note.length > 2000) throw badRequest('A descrição pode ter até 2000 caracteres.', { note: 'A descrição pode ter até 2000 caracteres.' })
+    if (body.reason === 'OTHER' && !note) throw issueRule('note', 'Descreva o problema.')
     if (t.item.issue && !t.item.issue.resolvedAt) throw conflict('Já há um problema por resolver neste pagamento: abra a conversa em Problemas.')
     const issue: PaymentIssue = {
       kind: t.kind,
@@ -1016,29 +1034,32 @@ export const paymentHandlers = [
       now,
     )
     audit(user.name, 'payment.issue', `${t.audit}/${t.item.id}`, null, { reason: body.reason, note })
-    return issueRow(user, t)
+    return issueDetail(user, t)
   }),
 
   route.post('/payment-issues/:kind/:id/messages', ({ user, params, body, now }) => {
     const t = issueInfo(params.kind, params.id)
     const issue = t.item.issue
     const side = sideOf(user, t)
-    if (!issue || !side) throw forbidden()
+    if (!issue || !side) throw issueNotFound()
     if (issue.resolvedAt) throw conflict('Este problema já está resolvido.')
-    // Uma mensagem pode ser só um ficheiro (por exemplo, o extrato do banco).
-    const attachmentName = String(body.attachmentName ?? '').trim() || undefined
-    // Recibo recusado: quem o enviou responde sempre com o recibo corrigido em anexo.
+    // Como a API: o anexo vem pelo id do ficheiro (RNF-08); uma mensagem pode ser só o ficheiro (por exemplo, o extrato).
+    const fileId = String(body.fileId ?? '').trim() || null
+    const text = String(body.text ?? '').trim()
+    if (text.length > 2000) throw badRequest('A mensagem pode ter até 2000 caracteres.', { text: 'A mensagem pode ter até 2000 caracteres.' })
+    if (!text && !fileId) throw issueRule('text', 'Escreva a mensagem ou anexe um ficheiro.')
+    // Recibo recusado: quem o enviou responde com o recibo corrigido em anexo (regra do protótipo: a API não o exige).
     const rejected = issue.reason === 'RECEIPT_REJECTED' && t.kind === 'PAYOUT' && side === 'REPORTER'
-    if (rejected && !attachmentName) throw badRequest('Anexe o recibo corrigido.', { attachmentName: 'Anexe o recibo corrigido para responder à recusa.' })
-    const text = attachmentName && !String(body.text ?? '').trim() ? '' : messageText(body.text)
-    pushMessage(issue, { at: now, byName: user.name, side, text, ...(attachmentName ? { attachmentName, fileId: uploadIdFor(attachmentName) } : {}) })
+    if (rejected && !fileId) throw issueRule('fileId', 'Anexe o recibo corrigido para responder à recusa.')
+    const attachmentName = fileId ? (uploadNameFor(fileId) ?? 'Anexo') : undefined
+    pushMessage(issue, { at: now, byName: user.name, side, text, ...(fileId ? { attachmentName, fileId } : {}) })
     // O anexo passa a ser o recibo do pedido, e volta à conferência de quem paga.
     const pr = t.item as PayoutRequest
-    if (rejected && attachmentName && pr.status === 'REJECTED') {
+    if (rejected && fileId && pr.status === 'REJECTED') {
       pr.invoice = {
         docType: pr.invoice?.docType ?? 'FATURA_RECIBO',
-        fileName: attachmentName,
-        fileId: uploadIdFor(attachmentName),
+        fileName: attachmentName!,
+        fileId,
         amount: pr.invoice?.amount ?? round2(pr.amount + pr.vatAmount),
         uploadedAt: now,
       }
@@ -1054,14 +1075,15 @@ export const paymentHandlers = [
       ...(issue.escalatedAt && side !== 'PLATFORM' ? platformIssueUsers() : []),
     ].filter((u) => u !== user.id)
     notifyIssue(others, t, 'Nova mensagem num problema', `${user.name}: ${preview} (${t.campaignTitle})`, now)
-    return issueRow(user, t)
+    return issueDetail(user, t)
   }),
 
   route.post('/payment-issues/:kind/:id/escalate', ({ user, params, body, now }) => {
     const t = issueInfo(params.kind, params.id)
     const issue = t.item.issue
     const side = sideOf(user, t)
-    if (!issue || (side !== 'REPORTER' && side !== 'PAYER')) throw forbidden()
+    if (!issue || !side) throw issueNotFound()
+    if (side === 'PLATFORM') throw forbidden()
     if (t.receiver === 'PLATFORM' || t.payer === 'PLATFORM') throw conflict('Este pagamento já é com a Via Media: escreva na conversa.')
     if (issue.resolvedAt) throw conflict('Este problema já está resolvido.')
     if (issue.escalatedAt) throw conflict('A Via Media já foi chamada a ajudar.')
@@ -1084,7 +1106,7 @@ export const paymentHandlers = [
       now,
     )
     audit(user.name, 'payment.issue_escalated', `${t.audit}/${t.item.id}`, null, { note: note || undefined })
-    return issueRow(user, t)
+    return issueDetail(user, t)
   }),
 
   route.post('/payment-issues/:kind/:id/resolve', ({ user, params, body, now }) => {
@@ -1092,9 +1114,12 @@ export const paymentHandlers = [
     const issue = t.item.issue
     const side = sideOf(user, t)
     // Quem reportou ou quem pagou dá o problema por resolvido; a Via Media também, quando lhe pediram ajuda.
-    if (!issue || !(side === 'REPORTER' || side === 'PAYER' || (side === 'PLATFORM' && issue.escalatedAt))) throw forbidden()
+    if (!issue || !side) throw issueNotFound()
     if (issue.resolvedAt) throw conflict('Este problema já está resolvido.')
     const note = String(body.note ?? '').trim()
+    if (note.length > 1900) throw badRequest('A nota pode ter até 1900 caracteres.', { note: 'A nota pode ter até 1900 caracteres.' })
+    // A Via Media decide com nota (como a API).
+    if (side === 'PLATFORM' && !note) throw issueRule('note', 'Escreva a nota com a decisão da Via Media.')
     issue.resolvedAt = now
     issue.resolvedBy = user.name
     issue.resolutionNote = note || null
@@ -1111,12 +1136,10 @@ export const paymentHandlers = [
         autoApprove(pr)
       }
     }
-    // A nota fica na conversa, logo por baixo de "Resolvido", para os dois lados a verem.
-    if (note) pushMessage(issue, { at: now, byName: user.name, side, text: `Nota: ${note}` })
     const others = [...t.receiverUsers, ...t.payerUsers, ...(issue.escalatedAt ? platformIssueUsers() : [])].filter((u) => u !== user.id)
     notifyIssue(others, t, 'Problema resolvido', `${user.name} marcou como resolvido o problema com ${t.campaignTitle} (${t.amount.toFixed(2)} €).`, now)
     audit(user.name, 'payment.issue_resolved', `${t.audit}/${t.item.id}`, null, { resolvedAt: now, note: note || undefined })
-    return issueRow(user, t)
+    return issueDetail(user, t)
   }),
 
   route.get('/finance/batches/:id/export', ({ user, params, url, now }) => {

@@ -26,6 +26,8 @@ import type {
   PaymentCampaign,
   IssueKind,
   PaymentIssueReason,
+  PaymentIssueDetail,
+  PaymentIssueQuery,
   PaymentIssueRow,
   Role,
   AccountActivationInput,
@@ -183,6 +185,9 @@ export const qk = {
   issues: ['payment-issues'] as const,
   /** Contador do menu: começa por `issues`, por isso refresca sempre que a lista é invalidada. */
   openIssues: ['payment-issues', 'open'] as const,
+  /** Uma página da lista de Problemas, com os filtros: começa por `issues`, por isso refresca com as outras. */
+  issueList: (query: PaymentIssueQuery) => ['payment-issues', 'list', query] as const,
+  issue: (kind: string, id: string) => ['payment-issues', kind, id] as const,
   admin: ['admin'] as const,
 }
 
@@ -370,21 +375,22 @@ export const endpoints = {
   /** A marca marca que pagou, com o comprovativo da transferência: fica pago na hora e a agência é avisada. */
   markBrandPaymentsPaid: (ids: string[], proofName: string) => api.post<{ count: number }>('/brand/payments/batch-paid', { ids, proofName }),
   /** Quem recebeu reporta um problema com um pagamento já pago; quem pagou é avisado. */
-  reportPaymentIssue: (body: { kind: IssueKind; id: string; reason: PaymentIssueReason; note?: string }) => api.post<PaymentIssueRow>('/payment-issues', body),
+  reportPaymentIssue: (body: { kind: IssueKind; id: string; reason: PaymentIssueReason; note?: string }) =>
+    api.post<PaymentIssueDetail>('/payment-issues', body),
   /**
    * Problemas: as conversas sobre pagamentos já pagos. A API devolve uma página e filtra por `resolved` (só os
    * resolvidos ou só os por resolver) e `kind`; por omissão pede a página maior (100).
    */
-  paymentIssues: (query: { resolved?: boolean; kind?: IssueKind; page?: number; size?: number } = {}) =>
-    api.page<PaymentIssueRow>('/payment-issues', { size: MAX_PAGE_SIZE, ...query }),
+  paymentIssues: (query: PaymentIssueQuery = {}) => api.page<PaymentIssueRow>('/payment-issues', { size: MAX_PAGE_SIZE, ...query }),
   /** Quantos problemas estão por resolver: pede uma página de 1 e lê o total. */
   openPaymentIssuesCount: () => api.page<PaymentIssueRow>('/payment-issues', { resolved: false, size: 1 }).then((p) => p.totalElements),
-  paymentIssue: (kind: string, id: string) => api.get<PaymentIssueRow>(`/payment-issues/${kind}/${id}`),
-  sendIssueMessage: (kind: string, id: string, text: string, attachmentName?: string) =>
-    api.post<PaymentIssueRow>(`/payment-issues/${kind}/${id}/messages`, { text, attachmentName }),
-  escalateIssue: (kind: string, id: string, note?: string) => api.post<PaymentIssueRow>(`/payment-issues/${kind}/${id}/escalate`, { note }),
-  /** Quem pagou marca o problema como resolvido; quem o reportou é avisado. */
-  resolvePaymentIssue: (kind: string, id: string, note?: string) => api.post<PaymentIssueRow>(`/payment-issues/${kind}/${id}/resolve`, { note }),
+  paymentIssue: (kind: string, id: string) => api.get<PaymentIssueDetail>(`/payment-issues/${kind}/${id}`),
+  /** Mensagem na conversa: texto (até 2000 caracteres) e/ou o id de um ficheiro já enviado com `uploadFile`. */
+  sendIssueMessage: (kind: string, id: string, body: { text?: string; fileId?: string }) =>
+    api.post<PaymentIssueDetail>(`/payment-issues/${kind}/${id}/messages`, body),
+  escalateIssue: (kind: string, id: string, note?: string) => api.post<PaymentIssueDetail>(`/payment-issues/${kind}/${id}/escalate`, { note }),
+  /** Uma das partes (ou a Via Media, com nota obrigatória) dá o problema por resolvido; os outros são avisados. */
+  resolvePaymentIssue: (kind: string, id: string, note?: string) => api.post<PaymentIssueDetail>(`/payment-issues/${kind}/${id}/resolve`, { note }),
   campaignPhotos: (id: string, plate: string) => api.get<Photo[]>(`/campaigns/${id}/photos${qs({ plate })}`),
   installers: () => api.get<{ linked: (Organization & { users: string[] })[]; invites: AccountInvite[] }>('/agency/installers'),
   lookupInstaller: (nif: string) => api.get<{ id: string; name: string; linked: boolean } | null>(`/agency/installers/lookup${qs({ nif })}`),

@@ -1,5 +1,6 @@
 import { FIN, OPS } from '@/components/admin/area'
 import { useSearch } from '@/components/common/listTools'
+import { useProblemList } from '@/components/common/problemList'
 import { endpoints, qk } from '@/shared/api/endpoints'
 import { hasAnyRole, useMe } from '@/shared/auth/session'
 import { INCIDENT_TYPE } from '@/shared/lib/format'
@@ -32,6 +33,8 @@ export function useCases() {
   const setTab = (t: 'p' | 'w' | 'i' | 'a') => setParams({ tab: t }, { replace: true })
   const alerts = useQuery({ queryKey: qk.alerts, queryFn: endpoints.accountAlerts, enabled: ops })
   const openIssues = useQuery({ queryKey: qk.openIssues, queryFn: endpoints.openPaymentIssuesCount, enabled: fin })
+  // Só a aba Pagamentos pede a lista (a API devolve à Via Media os escalados e aqueles em que ela é parte).
+  const problems = useProblemList({ enabled: fin && tab === 'p' })
   const w = useQuery({ queryKey: [...qk.admin, 'withdrawals'], queryFn: endpoints.withdrawals, enabled: ops })
   const inc = useQuery({ queryKey: qk.incidents, queryFn: endpoints.incidents, enabled: ops })
   const [openW, setOpenW] = useState<WithdrawalRow | null>(null)
@@ -62,6 +65,7 @@ export function useCases() {
     setTab,
     alerts,
     openIssues,
+    problems,
     w,
     inc,
     openW,

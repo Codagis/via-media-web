@@ -1316,9 +1316,11 @@ export interface IssueMessage {
   event?: 'ESCALATED' | 'RESOLVED' | 'REJECTED' | 'RESENT'
 }
 
-/** Uma linha de Problemas: o pagamento, os dois lados, o estado e a conversa. */
+/** Uma linha de Problemas, como a API a devolve (PaymentIssueDto): o pagamento, os dois lados e o estado da conversa. */
 export interface PaymentIssueRow {
+  issueId: string
   kind: IssueKind
+  /** O id do pagamento (no repasse, o registo do repasse ao motorista). */
   id: string
   campaignId: string
   campaignTitle: string
@@ -1332,10 +1334,41 @@ export interface PaymentIssueRow {
   status: IssueStatus
   /** O estado do pagamento (num recibo recusado: REJECTED até ser reenviado). */
   targetStatus: string
+  reason: PaymentIssueReason
+  note: string | null
+  /** Quem abriu a conversa: quem recebe (problema com o pagamento) ou quem paga (recibo recusado). */
+  openedBy: IssueSide
+  openedByName: string
+  openedAt: string
+  escalatedAt: string | null
+  escalatedByName: string | null
+  resolvedAt: string | null
+  resolvedByName: string | null
+  resolutionNote: string | null
   lastAt: string
-  /** O pagamento na área de Pagamentos de quem está a ver. */
-  paymentLink: string | null
-  issue: PaymentIssue
+}
+
+/** Mensagem da conversa de um problema (PaymentIssueMessageDto): o anexo vem só pelo id do ficheiro (RNF-08). */
+export interface PaymentIssueMessage {
+  id: string
+  at: string
+  byName: string
+  side: IssueSide
+  text: string
+  fileId: string | null
+  /** Mensagem do sistema: pedido de ajuda à Via Media, recibo recusado ou reenviado, ou problema resolvido. */
+  event: IssueEvent | null
+}
+
+export type IssueEvent = 'ESCALATED' | 'RESOLVED' | 'REJECTED' | 'RESENT'
+
+/** Filtros e página da lista de Problemas: só os resolvidos (`true`), só os por resolver (`false`) ou todos, e o tipo. */
+export type PaymentIssueQuery = { resolved?: boolean; kind?: IssueKind; page?: number; size?: number }
+
+/** Um problema aberto na conversa (PaymentIssueDetailDto): a linha e as mensagens, da mais antiga para a mais recente. */
+export interface PaymentIssueDetail {
+  issue: PaymentIssueRow
+  messages: PaymentIssueMessage[]
 }
 
 /** O que a marca paga à empresa de publicidade: valor, data e dados preenchidos por ela. */

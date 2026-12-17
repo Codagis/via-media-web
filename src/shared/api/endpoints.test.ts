@@ -22,6 +22,24 @@ describe('problemas com pagamentos', () => {
     await endpoints.paymentIssues({ kind: 'PAYOUT' })
     expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/payment-issues\?kind=PAYOUT&page=0&size=100$/)
   })
+
+  it('a lista da tela pede os filtros e a página do endereço, com 20 por página', async () => {
+    const fetchMock = stubPage(0)
+    await endpoints.paymentIssues({ resolved: false, kind: 'REPASSE', page: 2, size: 20 })
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/payment-issues\?resolved=false&kind=REPASSE&page=2&size=20$/)
+  })
+
+  it('a mensagem envia o texto e o id do ficheiro (RNF-08), sem o nome do anexo', async () => {
+    const detail = { issue: { kind: 'PAYOUT', id: 'p1' }, messages: [] }
+    const fetchMock = vi.fn(
+      async (..._args: unknown[]) => new Response(JSON.stringify(detail), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(endpoints.sendIssueMessage('PAYOUT', 'p1', { text: 'Segue o extrato', fileId: 'f1' })).resolves.toEqual(detail)
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toMatch(/\/payment-issues\/PAYOUT\/p1\/messages$/)
+    expect(JSON.parse(String(init.body))).toEqual({ text: 'Segue o extrato', fileId: 'f1' })
+  })
 })
 
 describe('lista de campanhas da agência', () => {
