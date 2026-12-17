@@ -1,4 +1,4 @@
-import { API_MODE, api, download, pagedPath } from './client'
+import { API_MODE, MAX_PAGE_SIZE, api, download, pagedPath } from './client'
 import type {
   UploadSlot,
   UploadedFile,
@@ -63,6 +63,7 @@ import type {
   AdminOverview,
   AuditEntry,
   Campaign,
+  CampaignSummary,
   CampaignDashboard,
   CampaignInput,
   CampaignReport,
@@ -163,6 +164,8 @@ export const qk = {
   documents: (ownerId?: string) => ['documents', ownerId ?? 'all'] as const,
   inventory: ['inventory'] as const,
   campaigns: ['campaigns'] as const,
+  /** A lista da agência: começa por `campaigns`, por isso refresca com as outras listas de campanhas. */
+  agencyCampaigns: ['campaigns', 'agency'] as const,
   campaign: (id: string) => ['campaigns', id] as const,
   eligible: (id: string) => ['campaigns', id, 'eligible'] as const,
   dashboard: (id: string) => ['campaigns', id, 'dashboard'] as const,
@@ -180,6 +183,8 @@ export const qk = {
   myOrg: ['my-org'] as const,
   finance: ['finance'] as const,
   issues: ['payment-issues'] as const,
+  /** Contador do menu: começa por `issues`, por isso refresca sempre que a lista é invalidada. */
+  openIssues: ['payment-issues', 'open'] as const,
   admin: ['admin'] as const,
 }
 
@@ -343,6 +348,8 @@ export const endpoints = {
   // campanhas
   quote: (input: PricingQuoteInput) => api.post<PricingQuote>('/pricing/quote', input),
   campaigns: () => api.get<Campaign[]>('/campaigns'),
+  /** A lista da agência (T-02.01): a API devolve uma página, da mais recente para a mais antiga; pede a maior (100). */
+  agencyCampaigns: (query: { page?: number; size?: number } = {}) => api.page<CampaignSummary>('/campaigns', { size: MAX_PAGE_SIZE, ...query }),
   campaign: (id: string) => api.get<Campaign>(`/campaigns/${id}`),
   createCampaign: (body: CampaignInput) => api.post<Campaign>('/campaigns', body),
   updateCampaign: (id: string, body: CampaignInput & { version: number }) => api.put<Campaign>(`/campaigns/${id}`, body),
@@ -369,8 +376,14 @@ export const endpoints = {
   markBrandPaymentsPaid: (ids: string[], proofName: string) => api.post<{ count: number }>('/brand/payments/batch-paid', { ids, proofName }),
   /** Quem recebeu reporta um problema com um pagamento já pago; quem pagou é avisado. */
   reportPaymentIssue: (body: { kind: IssueKind; id: string; reason: PaymentIssueReason; note?: string }) => api.post<PaymentIssueRow>('/payment-issues', body),
-  /** Problemas: as conversas sobre pagamentos já pagos. */
-  paymentIssues: () => api.get<PaymentIssueRow[]>('/payment-issues'),
+  /**
+   * Problemas: as conversas sobre pagamentos já pagos. A API devolve uma página e filtra por `resolved` (só os
+   * resolvidos ou só os por resolver) e `kind`; por omissão pede a página maior (100).
+   */
+  paymentIssues: (query: { resolved?: boolean; kind?: IssueKind; page?: number; size?: number } = {}) =>
+    api.page<PaymentIssueRow>('/payment-issues', { size: MAX_PAGE_SIZE, ...query }),
+  /** Quantos problemas estão por resolver: pede uma página de 1 e lê o total. */
+  openPaymentIssuesCount: () => api.page<PaymentIssueRow>('/payment-issues', { resolved: false, size: 1 }).then((p) => p.totalElements),
   paymentIssue: (kind: string, id: string) => api.get<PaymentIssueRow>(`/payment-issues/${kind}/${id}`),
   sendIssueMessage: (kind: string, id: string, text: string, attachmentName?: string) =>
     api.post<PaymentIssueRow>(`/payment-issues/${kind}/${id}/messages`, { text, attachmentName }),

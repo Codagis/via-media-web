@@ -1,5 +1,5 @@
 import { delay, http, HttpResponse, type HttpResponseResolver } from 'msw'
-import type { ProblemDetail, Role, User } from '@/shared/api/types'
+import type { Page, ProblemDetail, Role, User } from '@/shared/api/types'
 import { getDb, getSession, nowIso, nowMs, persist, persistNow, syncFromOtherTabs } from '../db'
 import { DomainError } from '../domain/reservation'
 import { IllegalTransitionError } from '../domain/stateMachine'
@@ -170,6 +170,11 @@ export function find<T extends { id: string }>(list: T[], id: string, what?: str
   const x = list.find((i) => i.id === id)
   if (!x) throw notFound(what)
   return x
+}
+
+/** Uma página de uma lista já filtrada e ordenada, no formato da API (PageResponse). */
+export function pageOf<T>(rows: T[], page: number, size: number): Page<T> {
+  return { content: rows.slice(page * size, (page + 1) * size), page, size, totalElements: rows.length, totalPages: Math.ceil(rows.length / size) }
 }
 
 export const round2 = (n: number) => Math.round(n * 100) / 100

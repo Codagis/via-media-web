@@ -3,6 +3,8 @@ import type {
   BrandPayment,
   Campaign,
   CampaignInvite,
+  CampaignStatus,
+  CampaignSummary,
   CampaignDashboard,
   CampaignInput,
   CampaignReport,
@@ -20,6 +22,7 @@ import {
   DAMAGE_POLICY,
   DEFAULT_INSTALL_DEFAULTS,
   DISTRICTS,
+  monthlyAmount,
   MUNICIPALITIES,
   NATIONAL_ZONE,
   paymentPlanText,
@@ -35,9 +38,57 @@ import { inCampaignZone, reserveVehicles, vehicleIneligibility } from '../domain
 import { OCCUPYING } from '../domain/stateMachine'
 import { releaseSlot } from '../scheduler'
 import { visibleVehicles } from './fleet'
-import { badRequest, conflict, find, forbidden, hasRole, isPlatform, requireApproved, requireRoles, route } from './http'
+import { badRequest, conflict, find, forbidden, hasRole, isPlatform, pageOf, Problem, requireApproved, requireRoles, route } from './http'
 
 const isAgency = (u: User) => hasRole(u, 'AGENCY_ADMIN', 'AGENCY_USER')
+
+const CAMPAIGN_STATUSES: CampaignStatus[] = ['DRAFT', 'PUBLISHED', 'OPEN', 'FILLED', 'INSTALLING', 'ACTIVE', 'REMOVING', 'COMPLETED', 'CANCELLED']
+
+/** A lista de campanhas da agência como a API a devolve: filtros (estado, marca, período, pesquisa) e página. */
+function agencyCampaignPage(mine: Campaign[], q: URLSearchParams) {
+  const page = Number(q.get('page') ?? 0)
+  const size = Number(q.get('size') ?? 20)
+  const text = (q.get('q') ?? '').trim().toLowerCase()
+  const from = q.get('from')
+  const to = q.get('to')
+  const statuses = q
+    .getAll('status')
+    .flatMap((v) => v.split(','))
+    .filter(Boolean)
+  const invalid = (field: string, message: string) => badRequest(message, { [field]: message })
+  if (!Number.isInteger(page) || page < 0) throw invalid('page', 'A página não pode ser negativa.')
+  if (!Number.isInteger(size) || size < 1) throw invalid('size', 'Peça pelo menos uma campanha por página.')
+  if (size > 100) throw invalid('size', 'Peça no máximo 100 campanhas por página.')
+  if (text.length > 100) throw invalid('q', 'Pesquise com no máximo 100 caracteres.')
+  if (statuses.some((s) => !CAMPAIGN_STATUSES.includes(s as CampaignStatus))) throw invalid('status', 'Estado de campanha desconhecido.')
+  if (from && to && to < from)
+    throw new Problem(422, 'Pedido inválido', 'O fim do período não pode ser antes do início.', 'VALIDATION', {
+      to: 'O fim do período não pode ser antes do início.',
+    })
+  const advertiser = q.get('advertiserOrgId')
+  const rows = mine
+    .filter((c) => !statuses.length || statuses.includes(c.status))
+    .filter((c) => !advertiser || c.advertiserOrgId === advertiser)
+    .filter((c) => (!from || c.endsOn >= from) && (!to || c.startsOn <= to))
+    .filter((c) => !text || `${c.title} ${c.advertiserName}`.toLowerCase().includes(text))
+    .map((c): CampaignSummary => ({
+      id: c.id,
+      advertiserOrgId: c.advertiserOrgId,
+      advertiserName: c.advertiserName,
+      title: c.title,
+      logoUrl: c.logoUrl,
+      brandColor: c.brandColor,
+      startsOn: c.startsOn,
+      endsOn: c.endsOn,
+      status: c.status,
+      vehiclesRequired: c.vehiclesRequired,
+      vehiclesConfirmed: c.vehiclesConfirmed,
+      monthlyAmount: monthlyAmount(c),
+      createdAt: c.createdAt,
+      publishedAt: c.publishedAt,
+    }))
+  return pageOf(rows, page, size)
+}
 const isSupplier = (u: User) => hasRole(u, 'FLEET_MANAGER', 'INDEPENDENT_DRIVER')
 const isBrand = (u: User) => hasRole(u, 'ADVERTISER_USER')
 const ref = (cv: { id: string }) => 'VM-' + cv.id.slice(-5).toUpperCase()
@@ -416,7 +467,12 @@ export const campaignHandlers = [
     return overview
   }),
 
-  route.get('/campaigns', ({ user }) => [...visibleCampaigns(user)].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((c) => forViewer(user, c))),
+  // A agência recebe a página da API (CampaignController.list, T-02.01). Os outros perfis ainda não têm esta lista na
+  // API: ficam com a lista completa do protótipo até as telas deles serem ligadas.
+  route.get('/campaigns', ({ user, url }) => {
+    const all = [...visibleCampaigns(user)].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    return isAgency(user) ? agencyCampaignPage(all, url.searchParams) : all.map((c) => forViewer(user, c))
+  }),
 
   route.get('/campaigns/:id', ({ user, params }) => forViewer(user, campaignFor(user, params.id))),
 

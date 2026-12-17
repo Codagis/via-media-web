@@ -23,13 +23,13 @@ export const otherOf = (r: PaymentIssueRow) => (r.me === 'REPORTER' ? r.payerNam
 
 export function ProblemList({ base, escalatedOnly = false }: { base: string; escalatedOnly?: boolean }) {
   const navigate = useNavigate()
-  const { data, isLoading, error } = useQuery({ queryKey: qk.issues, queryFn: endpoints.paymentIssues })
+  const { data, isLoading, error } = useQuery({ queryKey: qk.issues, queryFn: () => endpoints.paymentIssues() })
   // Um só filtro de estado (sem abas): os por resolver aparecem primeiro e os resolvidos descem.
   const [status, setStatus] = useState<IssueStatus | 'UNRESOLVED' | ''>('')
   const search = useSearch()
   if (isLoading) return <Loading />
   if (error) return <ErrorBox error={error} />
-  const all = (data ?? []).filter((r) => !escalatedOnly || r.me === 'PLATFORM' || r.platformIsParty)
+  const all = (data?.content ?? []).filter((r) => !escalatedOnly || r.me === 'PLATFORM' || r.platformIsParty)
   const found = all.filter((r) =>
     search.match(r.campaignTitle, r.title, r.receiverName, r.payerName, r.issue.note, ...(r.issue.messages ?? []).map((m) => m.text)),
   )

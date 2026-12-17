@@ -15,7 +15,7 @@ export default function Cases() {
     tab,
     setTab,
     alerts,
-    issues,
+    openIssues,
     w,
     inc,
     openW,
@@ -39,7 +39,7 @@ export default function Cases() {
         value={tab}
         onChange={setTab}
         tabs={[
-          ...(fin ? [{ id: 'p' as const, label: 'Pagamentos', count: issues.data?.filter((x) => x.status !== 'RESOLVED').length }] : []),
+          ...(fin ? [{ id: 'p' as const, label: 'Pagamentos', count: openIssues.data }] : []),
           ...(ops
             ? [
                 { id: 'w' as const, label: 'Desistências', count: w.data?.filter((x) => x.status === 'PENDING').length },

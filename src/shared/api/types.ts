@@ -811,6 +811,26 @@ export type CampaignAudience = 'ALL' | 'FLEETS' | 'INDEPENDENTS'
 
 export type CampaignStatus = 'DRAFT' | 'PUBLISHED' | 'OPEN' | 'FILLED' | 'INSTALLING' | 'ACTIVE' | 'REMOVING' | 'COMPLETED' | 'CANCELLED'
 
+/** Linha da lista de campanhas da agência (GET /campaigns, T-02.01): marca, título, datas, estado e vagas. */
+export interface CampaignSummary {
+  id: string
+  advertiserOrgId: string | null
+  advertiserName: string
+  title: string
+  logoUrl: string | null
+  brandColor: string | null
+  startsOn: string
+  endsOn: string
+  status: CampaignStatus
+  vehiclesRequired: number
+  /** Vagas reservadas. */
+  vehiclesConfirmed: number
+  /** Valor por mês em cada veículo, sem IVA. */
+  monthlyAmount: number
+  createdAt: string
+  publishedAt: string | null
+}
+
 export interface PricingQuoteInput {
   /** O valor por mês que a empresa de publicidade indicou; sem ele, usa a sugestão do cálculo. */
   monthlyAmount?: number | null

@@ -22,7 +22,7 @@ import { installmentAmount, installmentDates, installmentPeriod, payoutEligibili
 import { canTransition, PAYOUT } from '../domain/stateMachine'
 import { toCsv, toSepaXml } from '../domain/sepa'
 import { uploadIdFor } from '@/shared/lib/fileStore'
-import { badRequest, conflict, find, forbidden, hasRole, Raw, requireRoles, round2, route } from './http'
+import { badRequest, conflict, find, forbidden, hasRole, pageOf, Raw, requireRoles, round2, route } from './http'
 import { driverPayments } from './fleet'
 
 const DAY = 86_400_000
@@ -956,11 +956,23 @@ export const paymentHandlers = [
   }),
 
   // --- problemas com pagamentos já pagos: uma conversa entre quem recebeu e quem pagou -----------------
-  route.get('/payment-issues', ({ user }) =>
-    visibleIssues(user)
+  // Como a API (PaymentIssueController.list): página, `resolved` (true, false ou todos) e `kind`.
+  route.get('/payment-issues', ({ user, url }) => {
+    const q = url.searchParams
+    const page = Number(q.get('page') ?? 0)
+    const size = Number(q.get('size') ?? 20)
+    if (!Number.isInteger(page) || page < 0) throw badRequest('A página não pode ser negativa.', { page: 'A página não pode ser negativa.' })
+    if (!Number.isInteger(size) || size < 1) throw badRequest('Peça pelo menos um problema por página.', { size: 'Peça pelo menos um problema por página.' })
+    if (size > 100) throw badRequest('Peça no máximo 100 problemas por página.', { size: 'Peça no máximo 100 problemas por página.' })
+    const resolved = q.get('resolved')
+    const kind = q.get('kind')
+    const rows = visibleIssues(user)
+      .filter((t) => !kind || t.kind === kind)
       .map((t) => issueRow(user, t))
-      .sort((a, b) => Number(a.status === 'RESOLVED') - Number(b.status === 'RESOLVED') || b.lastAt.localeCompare(a.lastAt)),
-  ),
+      .filter((r) => resolved === null || (r.status === 'RESOLVED') === (resolved === 'true'))
+      .sort((a, b) => Number(a.status === 'RESOLVED') - Number(b.status === 'RESOLVED') || b.lastAt.localeCompare(a.lastAt))
+    return pageOf(rows, page, size)
+  }),
 
   route.get('/payment-issues/:kind/:id', ({ user, params }) => {
     const t = issueInfo(params.kind, params.id)

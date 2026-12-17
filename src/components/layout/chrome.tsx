@@ -318,8 +318,8 @@ export function useWhiteLabelColors(primary?: string, secondary?: string) {
 
 export function useOpenProblems(nav: NavItem[]) {
   const enabled = nav.some((n) => n.to.endsWith('/problems'))
-  const { data } = useQuery({ queryKey: qk.issues, queryFn: endpoints.paymentIssues, enabled, refetchInterval: 60_000 })
-  return (data ?? []).filter((r) => r.status !== 'RESOLVED').length
+  const { data } = useQuery({ queryKey: qk.openIssues, queryFn: endpoints.openPaymentIssuesCount, enabled, refetchInterval: 60_000 })
+  return data ?? 0
 }
 
 export function NavCount({ n, className }: { n: number; className?: string }) {

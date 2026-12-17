@@ -31,7 +31,7 @@ export function useCases() {
     'p' | 'w' | 'i' | 'a'
   const setTab = (t: 'p' | 'w' | 'i' | 'a') => setParams({ tab: t }, { replace: true })
   const alerts = useQuery({ queryKey: qk.alerts, queryFn: endpoints.accountAlerts, enabled: ops })
-  const issues = useQuery({ queryKey: qk.issues, queryFn: endpoints.paymentIssues, enabled: fin })
+  const openIssues = useQuery({ queryKey: qk.openIssues, queryFn: endpoints.openPaymentIssuesCount, enabled: fin })
   const w = useQuery({ queryKey: [...qk.admin, 'withdrawals'], queryFn: endpoints.withdrawals, enabled: ops })
   const inc = useQuery({ queryKey: qk.incidents, queryFn: endpoints.incidents, enabled: ops })
   const [openW, setOpenW] = useState<WithdrawalRow | null>(null)
@@ -61,7 +61,7 @@ export function useCases() {
     tab,
     setTab,
     alerts,
-    issues,
+    openIssues,
     w,
     inc,
     openW,
