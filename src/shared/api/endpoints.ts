@@ -1,4 +1,4 @@
-import { API_MODE, MAX_PAGE_SIZE, api, download } from './client'
+import { API_MODE, MAX_PAGE_SIZE, api, download, pagedPath } from './client'
 import type {
   UploadSlot,
   UploadedFile,
@@ -87,7 +87,8 @@ import type {
   InventoryRow,
   Invitation,
   Job,
-  Notification,
+  NotificationInbox,
+  NotificationQuery,
   Offer,
   Organization,
   PaymentBatch,
@@ -147,6 +148,7 @@ export const qk = {
   mfa: ['me', 'mfa'] as const,
   notificationPreferences: ['me', 'notification-preferences'] as const,
   notifications: ['notifications'] as const,
+  notificationInbox: (q: NotificationQuery) => ['notifications', q] as const,
   alerts: ['account-alerts'] as const,
   clock: ['clock'] as const,
   vehicles: ['vehicles'] as const,
@@ -291,8 +293,11 @@ export const endpoints = {
   accountInvite: (token: string) =>
     api.get<Pick<AccountInvite, 'kind' | 'roles' | 'companyName' | 'name' | 'email' | 'phone'> & { invitedBy: string | null }>(`/account-invites/${token}`),
   activateAccount: (token: string, body: AccountActivationInput) => api.post<InvitationAcceptResult>(`/account-invites/${token}/accept`, body),
-  notifications: () => api.get<Notification[]>('/notifications'),
-  readAllNotifications: () => api.post('/notifications/read-all'),
+  /** A caixa (T-01.02): mais recentes primeiro, com o `unread` do sino. */
+  notifications: ({ unreadOnly, ...page }: NotificationQuery = {}) =>
+    api.get<NotificationInbox>(pagedPath('/notifications', { ...page, unreadOnly: unreadOnly || undefined })),
+  readNotification: (id: string) => api.post<void>(`/notifications/${id}/read`),
+  readAllNotifications: () => api.post<void>('/notifications/read-all'),
   clock: () => api.get<ClockState>('/mock/clock'),
   advanceClock: (hours: number) => api.post<ClockState>('/mock/clock/advance', { hours }),
   clockBack: () => api.post<ClockState>('/mock/clock/back'),

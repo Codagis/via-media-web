@@ -1,10 +1,12 @@
 import { AccountAlertBanner } from '@/components/account/AccountAlerts'
 import { AccountNotice } from '@/components/account/AccountNotice'
+import { useNotificationActions, useNotificationsPath } from '@/components/layout/notifications'
 import { API_MODE } from '@/shared/api/client'
 import { endpoints, qk } from '@/shared/api/endpoints'
 import { logout as oidcLogout, type EndReason } from '@/shared/auth/oidc'
 import { useMe } from '@/shared/auth/session'
 import { useClock, useNow } from '@/shared/lib/clock'
+import { BELL_SIZE, REFRESH_MS, unreadLabel } from '@/shared/lib/notifications'
 import { dateTime, relative, ROLE } from '@/shared/lib/format'
 import { toast, confirmAction } from '@/shared/ui/feedback'
 import { cn, Logo } from '@/shared/ui/kit'
@@ -45,59 +47,78 @@ export function useLogout() {
 
 export function NotificationsBell({ dark }: { dark?: boolean }) {
   const [open, setOpen] = useState(false)
-  const qc = useQueryClient()
-  const navigate = useNavigate()
   const now = useNow()
-  const { data = [] } = useQuery({ queryKey: qk.notifications, queryFn: endpoints.notifications, refetchInterval: 30_000 })
-  const unread = data.filter((n) => !n.read).length
+  const allPath = useNotificationsPath()
+  const actions = useNotificationActions()
+  const { data, isLoading, error, refetch } = useQuery({
+    queryKey: qk.notificationInbox({ page: 0, size: BELL_SIZE }),
+    queryFn: () => endpoints.notifications({ page: 0, size: BELL_SIZE }),
+    refetchInterval: REFRESH_MS,
+  })
+  const unread = data?.unread ?? 0
+  const close = () => setOpen(false)
   return (
     <div className="relative">
       <button
         onClick={() => setOpen((o) => !o)}
         className={cn(
-          'relative grid size-9 place-items-center rounded-lg transition-colors',
+          'relative grid size-9 place-items-center rounded-lg transition-colors focus-visible:ring-2 focus-visible:ring-electric focus-visible:outline-none',
           dark ? 'text-white/85 hover:bg-white/10' : 'text-graphite hover:bg-navy/5',
         )}
         aria-label={`Notificações (${unread} por ler)`}
+        aria-expanded={open}
       >
         <Bell className="size-5" />
         {unread > 0 && (
           <span className="absolute top-1 right-1 grid min-w-4 place-items-center rounded-full bg-turquoise px-1 text-[10px] font-bold text-navy">
-            {unread}
+            {unreadLabel(unread)}
           </span>
         )}
       </button>
       {open && (
         <>
-          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 z-40 mt-2 w-[min(92vw,380px)] overflow-hidden rounded-xl border border-line bg-white text-navy shadow-xl">
+          <div className="fixed inset-0 z-30" onClick={close} />
+          <div
+            className="absolute right-0 z-40 mt-2 w-[min(92vw,380px)] overflow-hidden rounded-xl border border-line bg-white text-navy shadow-xl"
+            onKeyDown={(e) => e.key === 'Escape' && close()}
+          >
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
               <span className="text-sm font-bold">Notificações</span>
               {unread > 0 && (
                 <button
                   className="text-[12px] font-semibold text-electric"
-                  onClick={async () => {
-                    await endpoints.readAllNotifications()
-                    qc.invalidateQueries({ queryKey: qk.notifications })
-                  }}
+                  disabled={actions.readAll.isPending}
+                  onClick={() => actions.readAll.mutate(undefined)}
                 >
-                  Marcar como lidas
+                  Marcar todas como lidas
                 </button>
               )}
             </div>
             <ul className="max-h-[60vh] overflow-y-auto">
-              {data.length === 0 && <li className="px-4 py-6 text-center text-sm text-muted">Sem notificações.</li>}
-              {data.map((n) => (
+              {isLoading && <li className="px-4 py-6 text-center text-sm text-muted">A carregar…</li>}
+              {error && (
+                <li className="px-4 py-6 text-center text-sm text-bad">
+                  Não foi possível carregar as notificações.{' '}
+                  <button className="font-semibold text-electric underline" onClick={() => refetch()}>
+                    Tentar de novo
+                  </button>
+                </li>
+              )}
+              {data?.content.length === 0 && <li className="px-4 py-6 text-center text-sm text-muted">Sem notificações.</li>}
+              {data?.content.map((n) => (
                 <li key={n.id}>
                   <button
                     className={cn('block w-full border-b border-line/60 px-4 py-3 text-left hover:bg-surface', !n.read && 'bg-electric-50/50')}
                     onClick={() => {
-                      setOpen(false)
-                      if (n.link) navigate(n.link)
+                      close()
+                      actions.open(n)
                     }}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <span className="text-[13px] font-semibold">{n.title}</span>
+                      <span className="flex items-center gap-1.5 text-[13px] font-semibold">
+                        {!n.read && <span className="size-1.5 shrink-0 rounded-full bg-electric" aria-label="Por ler" />}
+                        {n.title}
+                      </span>
                       <span className="shrink-0 text-[11px] text-muted">{relative(n.at, now)}</span>
                     </div>
                     <p className="mt-0.5 text-[12px] text-muted">{n.body}</p>
@@ -105,6 +126,13 @@ export function NotificationsBell({ dark }: { dark?: boolean }) {
                 </li>
               ))}
             </ul>
+            <Link
+              to={allPath}
+              onClick={close}
+              className="block border-t border-line px-4 py-2.5 text-center text-[13px] font-semibold text-electric hover:bg-surface"
+            >
+              Ver todas as notificações
+            </Link>
           </div>
         </>
       )}

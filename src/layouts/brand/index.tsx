@@ -5,6 +5,7 @@ import CampaignDashboardPage from '@/pages/common/campaign-dashboard'
 import ReportPage from '@/pages/common/campaign-report'
 import ProblemPage from '@/pages/common/problem'
 import ProblemsPage from '@/pages/common/problems'
+import NotificationsPage from '@/pages/common/notifications'
 import ProfilePage from '@/pages/common/profile'
 import { Banknote, Megaphone, MessageSquareWarning } from 'lucide-react'
 import { Navigate, Route, Routes } from 'react-router'
@@ -30,6 +31,7 @@ export default function BrandArea() {
         <Route path="problems" element={<ProblemsPage base="/brand" />} />
         <Route path="problems/:kind/:id" element={<ProblemPage base="/brand" />} />
         <Route path="perfil" element={<ProfilePage />} />
+        <Route path="notificacoes" element={<NotificationsPage />} />
       </Route>
     </Routes>
   )

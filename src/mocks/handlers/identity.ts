@@ -25,7 +25,10 @@ import { registerJob, runScheduler } from '../scheduler'
 import { OCCUPYING } from '../domain/stateMachine'
 import { addVehicle, checkVehicle, driverPayments, requestDriverIban } from './fleet'
 import { accountStatusOf } from '../domain/accounts'
-import { badRequest, conflict, find, forbidden, hasRole, Problem, requireRoles, route } from './http'
+import { badRequest, conflict, find, forbidden, hasRole, Problem, Raw, requireRoles, route } from './http'
+import { inboxOf, pageProblems } from '../domain/notifications'
+import { DEFAULT_PAGE_SIZE } from '@/shared/api/client'
+import { HttpResponse } from 'msw'
 import { effectivePerms, isTeam, teamRoleOf } from '../domain/team'
 
 export function toCurrentUser(u: User): CurrentUser {
@@ -745,11 +748,25 @@ export const identityHandlers = [
 
   route.get(
     '/notifications',
-    ({ user }) =>
-      getDb()
-        .notifications.filter((n) => n.userId === user.id)
-        .sort((a, b) => b.at.localeCompare(a.at))
-        .slice(0, 40),
+    ({ user, url }) => {
+      const page = Number(url.searchParams.get('page') ?? 0)
+      const size = Number(url.searchParams.get('size') ?? DEFAULT_PAGE_SIZE)
+      const problems = pageProblems(page, size)
+      if (Object.keys(problems).length) throw badRequest('Há campos com valores inválidos.', problems)
+      const mine = getDb().notifications.filter((n) => n.userId === user.id)
+      return inboxOf(mine, url.searchParams.get('unreadOnly') === 'true', page, size)
+    },
+    { allowBlocked: true },
+  ),
+
+  route.post(
+    '/notifications/:id/read',
+    ({ user, params }) => {
+      const n = getDb().notifications.find((x) => x.id === params.id && x.userId === user.id)
+      if (!n) throw new Problem(404, 'Recurso não encontrado', 'Notificação não encontrada.', 'NOT_FOUND')
+      n.read = true
+      return new Raw(new HttpResponse(null, { status: 204 }))
+    },
     { allowBlocked: true },
   ),
 
@@ -757,7 +774,7 @@ export const identityHandlers = [
     '/notifications/read-all',
     ({ user }) => {
       for (const n of getDb().notifications) if (n.userId === user.id) n.read = true
-      return { ok: true }
+      return new Raw(new HttpResponse(null, { status: 204 }))
     },
     { allowBlocked: true },
   ),
