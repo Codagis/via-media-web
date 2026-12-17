@@ -16,6 +16,7 @@ export default function Cases() {
     setTab,
     alerts,
     openIssues,
+    problems,
     w,
     inc,
     openW,
@@ -55,7 +56,7 @@ export default function Cases() {
             Os pagamentos em que a Via Media é uma das partes, e os que agências, marcas, frotas e motoristas não resolveram entre si e trouxeram para a Via
             Media.
           </Notice>
-          <ProblemList base="/admin" escalatedOnly />
+          <ProblemList base="/admin" state={problems} />
         </>
       ) : tab === 'a' ? (
         <AlertsPanel />
