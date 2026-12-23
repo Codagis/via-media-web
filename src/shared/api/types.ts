@@ -718,6 +718,47 @@ export interface AccountInvite extends AccountInviteInput {
   createdAt: string
 }
 
+/** Instalador ligado à agência, como a API o devolve (AgencyInstallerDto): `users` são os nomes das pessoas com conta. */
+export interface AgencyInstaller {
+  id: string
+  name: string
+  nif: string
+  email: string | null
+  managerName: string | null
+  managerPhone: string | null
+  approval: AccountApproval
+  users: string[]
+}
+
+/** Convite de instalador por aceitar (InstallerInviteDto): o link não vem aqui, só na resposta ao registo. */
+export interface InstallerInvite {
+  id: string
+  companyName: string
+  nif: string
+  name: string
+  email: string
+  phone: string
+  expiresAt: string
+  createdByName: string
+  createdAt: string
+}
+
+/** Registo de um instalador: se já tem conta na Via Media, basta o NIF. */
+export interface InstallerInput {
+  nif: string
+  companyName?: string
+  name?: string
+  email?: string
+  phone?: string
+}
+
+/** Resposta ao registo: o instalador ligado, ou o convite com o caminho de ativação (`/ativar/{token}`), que só vem aqui. */
+export interface InstallerRegistration {
+  linked: AgencyInstaller | null
+  invite: InstallerInvite | null
+  activationPath: string | null
+}
+
 /**
  * O que a pessoa completa ao ativar (`POST /account-invites/{token}/accept`): o e-mail, o NIF e o nome da empresa
  * vêm do convite. Na equipa da Via Media (`TEAM`) só vão o nome e o telefone.
