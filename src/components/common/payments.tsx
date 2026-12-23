@@ -8,12 +8,13 @@ import { deviceNow } from '@/shared/lib/clock'
 import { date, dateTime, formatIban, money, PAYOUT_STATUS } from '@/shared/lib/format'
 import { useAction } from '@/shared/ui/feedback'
 import { IbanField } from '@/shared/ui/inputs'
-import { Badge, Button, Card, CardBody, CardHeader, cn, Empty, FileField, Modal, Notice, StatusBadge, Table, Td, Th } from '@/shared/ui/kit'
+import { Badge, Button, Card, CardBody, cn, Empty, FileField, Modal, Notice, StatusBadge, Table, Td, Th } from '@/shared/ui/kit'
 import { useQuery } from '@tanstack/react-query'
-import { Banknote, FileUp, Landmark, Pencil, TriangleAlert } from 'lucide-react'
+import { Banknote, FileUp, Pencil, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 
-export function IbanCard({ compact }: { compact?: boolean }) {
+/** IBAN do motorista independente (T-06.03); o da frota está em CompanyIbanCard. */
+export function IbanCard() {
   const { data: o } = useQuery({ queryKey: qk.myOrg, queryFn: endpoints.myOrg })
   const [open, setOpen] = useState(false)
   const [iban, setIban] = useState('')
@@ -27,13 +28,9 @@ export function IbanCard({ compact }: { compact?: boolean }) {
   if (!o) return null
   const request = o.ibanRequest
   return (
-    <Card className={compact ? 'p-4' : ''}>
-      {compact ? (
-        <p className="mb-2 text-[15px] font-bold">Dados bancários</p>
-      ) : (
-        <CardHeader title="Dados bancários" subtitle="O IBAN para receber e o comprovativo bancário." icon={<Landmark className="size-4" />} />
-      )}
-      <div className={cn('space-y-3', !compact && 'p-5')}>
+    <Card className="p-4">
+      <p className="mb-2 text-[15px] font-bold">Dados bancários</p>
+      <div className="space-y-3">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="text-[12px] font-semibold text-muted">IBAN validado</p>

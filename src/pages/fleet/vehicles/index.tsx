@@ -146,7 +146,7 @@ function VehicleModal({ vehicle: v, onClose }: { vehicle: Vehicle; onClose: () =
           <p className="mb-2 text-[12px] text-muted">
             A Via Media confere o certificado e avisa quando estiver aprovado: o veículo entra no inventário a seguir.
           </p>
-          <DocumentsPanel ownerType="VEHICLE" ownerId={v.id} kinds={['CERTIFICADO_MATRICULA']} docs={docs.data ?? []} />
+          <DocumentsPanel ownerId={v.id} kinds={['VEHICLE_REGISTRATION']} docs={docs.data ?? []} />
         </div>
       </div>
     </Modal>

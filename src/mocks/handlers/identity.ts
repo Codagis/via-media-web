@@ -1,7 +1,9 @@
-import type { BecomeIndependentInput, CurrentUser, DriverProfile, Organization, Persona, User } from '@/shared/api/types'
+import type { BecomeIndependentInput, Company, CurrentUser, DriverProfile, Organization, Persona, Role, User } from '@/shared/api/types'
 import { CONFIRM_RULE, date } from '@/shared/lib/format'
 import { installmentDates } from '../domain/payout'
-import { compactIban, isEmail, isPostalCode, phoneProblem } from '@/shared/lib/fields'
+import { compactIban, isEmail, phoneProblem } from '@/shared/lib/fields'
+import { companySchema } from '@/shared/lib/company'
+import { uploadNameFor } from '@/shared/lib/fileStore'
 import {
   audit,
   clockUndoCount,
@@ -234,6 +236,40 @@ function enterAs(u: User, method: string) {
   setSession(u.id)
   audit(u.name, 'auth.login', `user/${u.id}`, null, { method })
   return toCurrentUser(u)
+}
+
+const COMPANY_ROLES: Role[] = ['AGENCY_ADMIN', 'FLEET_MANAGER', 'ADVERTISER_USER']
+
+/** A empresa como a API a devolve: o NIF em `taxNumber` e os IBAN mascarados (só a frota os tem). */
+function companyOf(o: Organization): Company {
+  const masked = (iban: string) => `PT•••• ${iban.slice(-4)}`
+  const request = o.type === 'FLEET' ? o.ibanRequest : null
+  return {
+    id: o.id,
+    type: o.type,
+    name: o.name,
+    taxNumber: o.nif,
+    email: o.email,
+    address: o.address || null,
+    postalCode: o.postalCode ?? null,
+    district: o.district ?? null,
+    municipality: o.municipality ?? null,
+    managerName: o.managerName || null,
+    managerEmail: o.managerEmail || null,
+    managerPhone: o.managerPhone || null,
+    approval: o.approval,
+    approvalNote: o.approvalNote ?? null,
+    iban: o.type === 'FLEET' && o.iban ? masked(o.iban) : null,
+    createdAt: o.createdAt,
+    ibanRequest: request && {
+      id: o.id,
+      iban: masked(request.iban),
+      status: request.status,
+      note: request.note ?? null,
+      proofSent: !!request.proofName,
+      requestedAt: request.requestedAt,
+    },
+  }
 }
 
 export const identityHandlers = [
@@ -664,16 +700,60 @@ export const identityHandlers = [
     { auth: false },
   ),
 
+  // --- dados da empresa (T-01.05) ---------------------------------------------------------------------
+  route.get('/organizations/current/company', ({ user }) => {
+    requireRoles(user, ...COMPANY_ROLES)
+    return companyOf(org(user.orgId))
+  }),
+
+  route.put('/organizations/current/company', ({ user, body }) => {
+    requireRoles(user, ...COMPANY_ROLES)
+    const o = org(user.orgId)
+    const parsed = companySchema.safeParse(body)
+    if (!parsed.success) {
+      const errors: Record<string, string> = {}
+      for (const i of parsed.error.issues) errors[String(i.path[0])] ??= i.message
+      throw badRequest('Há campos com valores inválidos.', errors)
+    }
+    const c = parsed.data
+    if (getDb().orgs.some((x) => x.id !== o.id && x.email.toLowerCase() === c.email.toLowerCase()))
+      throw new Problem(422, 'Regra de negócio não cumprida', 'Verifique os dados assinalados.', 'domain_rule_violation', {
+        email: 'Já existe uma conta com este e-mail.',
+      })
+    const before = { name: o.name, email: o.email, address: o.address, managerName: o.managerName }
+    Object.assign(o, c)
+    audit(user.name, 'organization.update', `organization/${o.id}`, before, { name: o.name, email: o.email, address: o.address, managerName: o.managerName })
+    return companyOf(o)
+  }),
+
+  /** IBAN novo da frota: sempre com comprovativo, e só vale depois de a Via Media o conferir. */
+  route.post('/organizations/current/iban-requests', ({ user, body }) => {
+    requireRoles(user, 'FLEET_MANAGER')
+    const o = org(user.orgId)
+    const iban = compactIban(String(body.iban ?? ''))
+    const proofFileId = String(body.proofFileId ?? '')
+    const errors: Record<string, string> = {}
+    if (!iban) errors.iban = 'Indique o IBAN.'
+    if (!proofFileId) errors.proofFileId = 'Anexe o comprovativo bancário.'
+    if (Object.keys(errors).length) throw badRequest('Há campos com valores inválidos.', errors)
+    const refuse = (message: string) =>
+      new Problem(422, 'Regra de negócio não cumprida', 'Verifique os dados assinalados.', 'domain_rule_violation', { iban: message })
+    if (!isValidIban(iban)) throw refuse('IBAN inválido: confira as letras e os algarismos.')
+    if (iban === compactIban(o.iban ?? '')) throw refuse('Este IBAN já é o IBAN validado da conta.')
+    if (o.ibanRequest?.status === 'PENDING') throw conflict('Já há um pedido de alteração do IBAN por validar. Aguarde a decisão da Via Media.')
+    const proofName = uploadNameFor(proofFileId) ?? 'comprovativo_bancario.pdf'
+    o.ibanRequest = { iban, proofName, requestedAt: nowIso(), status: 'PENDING' }
+    notify(platformUsers('PLATFORM_ADMIN'), 'IBAN para validar', `${o.name} enviou um IBAN novo com comprovativo bancário.`, '/admin/accounts')
+    audit(user.name, 'iban.request', `organization/${o.id}`, { iban: o.iban }, { requested: iban, proofName })
+    return companyOf(o).ibanRequest
+  }),
+
   route.get('/me/organization', ({ user }) => org(user.orgId)),
 
   route.put('/me/organization', ({ user, body }) => {
     requireRoles(user, 'FLEET_MANAGER', 'INDEPENDENT_DRIVER', 'AGENCY_ADMIN')
     const o = org(user.orgId)
     const before = {
-      name: o.name,
-      email: o.email,
-      address: o.address,
-      managerName: o.managerName,
       installDefaults: o.installDefaults,
       whiteLabel: o.whiteLabel,
     }
@@ -697,32 +777,7 @@ export const identityHandlers = [
       requireRoles(user, 'FLEET_MANAGER')
       o.payoutTracking = !!body.payoutTracking
     }
-    if (body.company) {
-      const c = body.company
-      const errors: Record<string, string> = {}
-      if (String(c.name ?? '').trim().length < 2) errors.name = 'Indique o nome da empresa.'
-      if (!isEmail(String(c.email ?? ''))) errors.email = 'E-mail inválido.'
-      if (String(c.address ?? '').trim().length < 5) errors.address = 'Indique a morada.'
-      if (!isPostalCode(String(c.postalCode ?? ''))) errors.postalCode = 'Use o formato 1234-567.'
-      if (String(c.managerName ?? '').trim().length < 2) errors.managerName = 'Indique o nome do responsável.'
-      if (!isEmail(String(c.managerEmail ?? ''))) errors.managerEmail = 'E-mail inválido.'
-      if (phoneProblem(String(c.managerPhone ?? ''))) errors.managerPhone = phoneProblem(String(c.managerPhone ?? ''))
-      if (Object.keys(errors).length) throw badRequest('Verifique os dados da empresa.', errors)
-      Object.assign(o, {
-        name: c.name.trim(),
-        email: c.email.trim(),
-        address: c.address.trim(),
-        postalCode: c.postalCode.trim(),
-        managerName: c.managerName.trim(),
-        managerEmail: c.managerEmail.trim(),
-        managerPhone: c.managerPhone.trim(),
-      })
-    }
     audit(user.name, 'organization.update', `organization/${o.id}`, before, {
-      name: o.name,
-      email: o.email,
-      address: o.address,
-      managerName: o.managerName,
       installDefaults: o.installDefaults,
       whiteLabel: o.whiteLabel,
     })
@@ -731,7 +786,7 @@ export const identityHandlers = [
 
   /** IBAN novo: sempre com comprovativo bancário, e só vale depois de a administração conferir. */
   route.post('/me/organization/iban', ({ user, body }) => {
-    requireRoles(user, 'FLEET_MANAGER', 'INDEPENDENT_DRIVER', 'AGENCY_ADMIN')
+    requireRoles(user, 'INDEPENDENT_DRIVER')
     const o = org(user.orgId)
     const iban = compactIban(String(body.iban ?? ''))
     const proofName = String(body.proofName ?? '').trim()

@@ -5,7 +5,7 @@ import { adminHandlers } from './handlers/admin'
 import { alertHandlers } from './handlers/alerts'
 import { teamHandlers } from './handlers/team'
 import { campaignHandlers } from './handlers/campaign'
-import { fleetHandlers, storageHandlers } from './handlers/fleet'
+import { fleetHandlers } from './handlers/fleet'
 import { identityHandlers } from './handlers/identity'
 import { installationHandlers } from './handlers/installation'
 import { paymentHandlers } from './handlers/payment'
@@ -33,7 +33,6 @@ const handlers = [
   ...signupHandlers,
   ...planHandlers,
   ...fleetHandlers,
-  ...storageHandlers,
   ...campaignHandlers,
   ...installationHandlers,
   ...paymentHandlers,
@@ -65,7 +64,7 @@ export async function startMockApi() {
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init)
     const url = new URL(request.url)
-    if (url.origin === location.origin && (url.pathname.startsWith('/api/') || url.pathname.startsWith('/mock-s3/'))) {
+    if (url.origin === location.origin && url.pathname.startsWith('/api/')) {
       const response = await getResponse(handlers, request, { baseUrl: location.origin })
       if (response) return response
     }

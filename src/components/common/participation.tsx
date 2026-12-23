@@ -1,18 +1,17 @@
-import { uploadToStorage } from '@/shared/api/client'
+import { ApiError } from '@/shared/api/client'
 import { endpoints, qk } from '@/shared/api/endpoints'
-import type { CampaignVehicle, DocumentKind, IncidentType, PlatformDocument } from '@/shared/api/types'
+import { storeFile } from '@/shared/api/files'
+import type { AccountDocument, AccountDocumentKind, CampaignVehicle, IncidentType } from '@/shared/api/types'
 import { hasAnyRole, useMe } from '@/shared/auth/session'
 import { useNow } from '@/shared/lib/clock'
-import { rememberUpload } from '@/shared/lib/fileStore'
-import { CV_STATUS, DAMAGE_POLICY, date, dateTime, DOC_KIND, DOC_STATUS, INCIDENT_TYPE, relative, slotIso } from '@/shared/lib/format'
+import { canSendDocument, currentDocument } from '@/shared/lib/company'
+import { ACCOUNT_DOC_KIND, CV_STATUS, DAMAGE_POLICY, date, dateTime, DOC_STATUS, INCIDENT_TYPE, relative, slotIso } from '@/shared/lib/format'
 import { toast, useAction } from '@/shared/ui/feedback'
 import { ComboBox } from '@/shared/ui/inputs'
 import { Badge, Button, Card, cn, Field, Input, Modal, Notice, StatusBadge, Steps, Textarea } from '@/shared/ui/kit'
 import { useQueryClient } from '@tanstack/react-query'
 import { CircleCheck, CircleX, FileUp, LogOut, ShieldAlert, Siren } from 'lucide-react'
 import { useRef, useState } from 'react'
-
-export const TWO_SIDED: DocumentKind[] = ['CERTIFICADO_MATRICULA', 'CARTAO_CIDADAO', 'ID_GERENTE']
 
 export const FILE_ACCEPT = 'image/*,.pdf,.heic,.heif,image/heic,image/heif'
 
@@ -248,47 +247,36 @@ export function IncidentModal({ cv, open, onClose }: { cv: CampaignVehicle; open
   )
 }
 
-export function DocumentsPanel({
-  ownerType,
-  ownerId,
-  kinds,
-  docs,
-  canUpload = true,
-}: {
-  ownerType: PlatformDocument['ownerType']
-  ownerId: string
-  kinds: DocumentKind[]
-  docs: PlatformDocument[]
-  canUpload?: boolean
-}) {
+/** Os documentos de uma empresa, pessoa ou viatura: o estado, o motivo da recusa e o envio (ou reenvio) de cada um. */
+export function DocumentsPanel({ ownerId, kinds, docs }: { ownerId: string; kinds: AccountDocumentKind[]; docs: AccountDocument[] }) {
   const qc = useQueryClient()
   const input = useRef<HTMLInputElement>(null)
-  const [kind, setKind] = useState<DocumentKind | null>(null)
-  const [busy, setBusy] = useState<DocumentKind | null>(null)
-  const [sides, setSides] = useState<{ kind: DocumentKind; front: File | null; back: File | null } | null>(null)
-  const latest = (k: DocumentKind) => docs.filter((d) => d.ownerId === ownerId && d.kind === k).sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt))[0]
+  const [busy, setBusy] = useState<AccountDocumentKind | null>(null)
+  const [sides, setSides] = useState<{ kind: AccountDocumentKind; front: File | null; back: File | null } | null>(null)
+  const [errors, setErrors] = useState<Record<string, string>>({})
 
-  const upload = async (file: File, back?: File, docKind = kind) => {
-    if (!docKind) return
-    setBusy(docKind)
+  const send = async (kind: AccountDocumentKind, front: File, back: File | null) => {
+    if (busy) return
+    setBusy(kind)
+    setErrors({})
     try {
-      // Guarda os ficheiros neste navegador: a Via Media abre-os em Documentos para conferir.
-      rememberUpload(file)
-      if (back) rememberUpload(back)
-      const { uploadUrl } = await endpoints.documentUploadUrl({ ownerType, ownerId, kind: docKind, fileName: file.name, backFileName: back?.name })
-      await uploadToStorage(uploadUrl, file)
+      const [frontFileId, backFileId] = await Promise.all([storeFile(front), back ? storeFile(back) : undefined])
+      await endpoints.submitDocument(
+        kind === 'COMPANY_CERTIFICATE' || kind === 'MANAGER_ID'
+          ? { kind, frontFileId, backFileId }
+          : kind === 'CITIZEN_CARD'
+            ? { kind, frontFileId, backFileId: backFileId! }
+            : { kind, vehicleId: ownerId, frontFileId, backFileId: backFileId! },
+      )
       toast.success('Documento enviado', 'A Via Media vai conferir e avisa quando estiver aprovado.')
-      qc.invalidateQueries({ queryKey: ['documents'] })
-      qc.invalidateQueries({ queryKey: qk.vehicles })
-      // a verificação é assíncrona: atualiza quando terminar
-      setTimeout(() => {
-        qc.invalidateQueries({ queryKey: ['documents'] })
-        qc.invalidateQueries({ queryKey: qk.vehicles })
-      }, 3000)
+      setSides(null)
     } catch (e) {
+      if (e instanceof ApiError) setErrors(e.fieldErrors)
       toast.fromError(e)
     } finally {
       setBusy(null)
+      // Também depois de um erro: um 409 quer dizer que o documento já seguiu noutro separador.
+      for (const queryKey of [['documents'], qk.vehicles, qk.accountStatus]) void qc.invalidateQueries({ queryKey })
     }
   }
 
@@ -298,26 +286,28 @@ export function DocumentsPanel({
         <Modal
           open
           onClose={() => setSides(null)}
-          title={DOC_KIND[sides.kind]}
-          subtitle="Frente e verso: carregue um ficheiro ou tire a fotografia no telemóvel."
+          title={ACCOUNT_DOC_KIND[sides.kind]}
+          subtitle="Carregue um ficheiro ou tire a fotografia no telemóvel."
           footer={
             <Button
-              disabled={!sides.front || !sides.back}
+              disabled={!sides.front || (!sides.back && sides.kind !== 'MANAGER_ID')}
               loading={busy === sides.kind}
-              onClick={async () => {
-                await upload(sides.front!, sides.back!, sides.kind)
-                setSides(null)
-              }}
+              onClick={() => void send(sides.kind, sides.front!, sides.back)}
             >
               Enviar
             </Button>
           }
         >
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Frente" required>
+            <Field label="Frente" error={errors.frontFileId} required>
               <Input type="file" accept={FILE_ACCEPT} onChange={(e) => setSides({ ...sides, front: e.target.files?.[0] ?? null })} />
             </Field>
-            <Field label="Verso" required>
+            <Field
+              label="Verso"
+              error={errors.backFileId}
+              hint={sides.kind === 'MANAGER_ID' ? 'Só se o documento tiver verso.' : undefined}
+              required={sides.kind !== 'MANAGER_ID'}
+            >
               <Input type="file" accept={FILE_ACCEPT} onChange={(e) => setSides({ ...sides, back: e.target.files?.[0] ?? null })} />
             </Field>
           </div>
@@ -328,44 +318,52 @@ export function DocumentsPanel({
         type="file"
         accept={FILE_ACCEPT}
         className="hidden"
+        aria-label={ACCOUNT_DOC_KIND.COMPANY_CERTIFICATE}
         onChange={(e) => {
           const f = e.target.files?.[0]
-          if (f) void upload(f)
+          if (f) void send('COMPANY_CERTIFICATE', f, null)
           e.target.value = ''
         }}
       />
       {kinds.map((k) => {
-        const d = latest(k)
+        const d = currentDocument(docs, ownerId, k)
+        const action = !d ? 'Enviar' : d.status === 'REJECTED' ? 'Reenviar' : 'Substituir'
         return (
-          <div key={k} className="flex items-center justify-between gap-3 py-3">
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-navy">{DOC_KIND[k]}</p>
-              <p className="truncate text-[12px] text-muted">
-                {d
-                  ? `${d.backFileName ? `${d.fileName} + ${d.backFileName}` : d.fileName} · ${dateTime(d.uploadedAt)}`
-                  : TWO_SIDED.includes(k)
-                    ? 'Em falta (frente e verso)'
-                    : 'Em falta'}
+          <div key={k} className="py-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-navy">{ACCOUNT_DOC_KIND[k]}</p>
+                {d && (
+                  <p className="truncate text-[12px] text-muted">
+                    {d.backFileName ? `${d.frontFileName} + ${d.backFileName}` : d.frontFileName} · {dateTime(d.submittedAt)}
+                  </p>
+                )}
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                {d ? <StatusBadge map={DOC_STATUS} value={d.status} /> : <Badge tone="red">Em falta</Badge>}
+                {canSendDocument(d) && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon={<FileUp className="size-3.5" />}
+                    loading={busy === k}
+                    aria-label={`${action} ${ACCOUNT_DOC_KIND[k]}`}
+                    onClick={() => {
+                      if (k === 'COMPANY_CERTIFICATE') return input.current?.click()
+                      setErrors({})
+                      setSides({ kind: k, front: null, back: null })
+                    }}
+                  >
+                    {action}
+                  </Button>
+                )}
+              </div>
+            </div>
+            {d?.status === 'REJECTED' && (
+              <p className="mt-1 text-[12px] text-bad">
+                <strong>Motivo:</strong> {d.reviewNote ?? 'a Via Media não aceitou este documento.'}
               </p>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              {d ? <StatusBadge map={DOC_STATUS} value={d.status} /> : <Badge tone="red">Em falta</Badge>}
-              {canUpload && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  icon={<FileUp className="size-3.5" />}
-                  loading={busy === k}
-                  onClick={() => {
-                    if (TWO_SIDED.includes(k)) return setSides({ kind: k, front: null, back: null })
-                    setKind(k)
-                    input.current?.click()
-                  }}
-                >
-                  {d ? 'Substituir' : 'Enviar'}
-                </Button>
-              )}
-            </div>
+            )}
           </div>
         )
       })}

@@ -177,7 +177,7 @@ export const adminHandlers = [
         return {
           org: o,
           responsible: u ? { name: u.name, email: u.email, phone: u.phone, role: u.roles[0] } : null,
-          documents: d.documents.filter((x) => x.orgId === o.id && !('pendingUpload' in x)),
+          documents: d.documents.filter((x) => x.orgId === o.id),
           vehicles: d.vehicles.filter((v) => v.ownerOrgId === o.id),
         }
       })
@@ -275,7 +275,7 @@ export const adminHandlers = [
     settleStaleChecks()
     const statuses = (url.searchParams.get('status') ?? 'MANUAL_REVIEW,REJECTED,VERIFYING,UPLOADED').split(',')
     return getDb()
-      .documents.filter((x) => statuses.includes(x.status) && !('pendingUpload' in x))
+      .documents.filter((x) => statuses.includes(x.status))
       .sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt))
   }),
 

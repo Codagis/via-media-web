@@ -1,4 +1,5 @@
-import { ApiError, uploadToStorage } from './client'
+import { rememberUpload } from '@/shared/lib/fileStore'
+import { API_MODE, ApiError, uploadToStorage } from './client'
 import { endpoints } from './endpoints'
 
 /** As mesmas regras da API (RNF-08): PDF, JPG, PNG e HEIC, até 20 MB. */
@@ -27,6 +28,11 @@ export function fileProblem(file: Pick<File, 'name' | 'size'>) {
   return null
 }
 
+function refuseInvalid(file: File) {
+  const problem = fileProblem(file)
+  if (problem) throw new ApiError({ type: 'about:blank', title: 'Ficheiro inválido', status: 422, code: 'domain_rule_violation', detail: problem })
+}
+
 /**
  * Envia um ficheiro para o storage sem passar pela API, em duas chamadas:
  * 1. pede à API um link assinado (a API confere o formato e o tamanho e regista o ficheiro como pendente);
@@ -34,9 +40,15 @@ export function fileProblem(file: Pick<File, 'name' | 'size'>) {
  * Devolve o `id` a usar nas outras telas; a API confere o conteúdo quando o ficheiro é usado pela primeira vez.
  */
 export async function uploadFile(file: File): Promise<{ id: string }> {
-  const problem = fileProblem(file)
-  if (problem) throw new ApiError({ type: 'about:blank', title: 'Ficheiro inválido', status: 422, code: 'domain_rule_violation', detail: problem })
+  refuseInvalid(file)
   const slot = await endpoints.fileUploadSlot({ fileName: file.name, contentType: contentTypeOf(file.name)!, sizeBytes: file.size })
   await uploadToStorage(slot.url, file, slot.headers)
   return { id: slot.fileId }
+}
+
+/** Guarda o ficheiro escolhido e devolve o id a enviar: no storage (API real) ou neste navegador (demonstração). */
+export async function storeFile(file: File): Promise<string> {
+  if (API_MODE === 'http') return (await uploadFile(file)).id
+  refuseInvalid(file)
+  return rememberUpload(file)
 }

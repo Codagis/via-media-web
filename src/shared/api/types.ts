@@ -142,7 +142,52 @@ export interface Organization {
   installerFor?: string[]
 }
 
-export type CompanyDataInput = Pick<Organization, 'name' | 'email' | 'address' | 'managerName' | 'managerEmail' | 'managerPhone'> & { postalCode: string }
+/**
+ * Dados da própria empresa (GET /organizations/current/company). O IBAN vem mascarado e é o validado: enquanto há um
+ * pedido por decidir, os pagamentos continuam a usá-lo. Só a frota tem IBAN.
+ */
+export interface Company {
+  id: string
+  type: OrgType
+  name: string
+  taxNumber: string
+  email: string
+  address: string | null
+  postalCode: string | null
+  district: string | null
+  municipality: string | null
+  managerName: string | null
+  managerEmail: string | null
+  managerPhone: string | null
+  approval: AccountApproval
+  approvalNote: string | null
+  iban: string | null
+  createdAt: string
+  /** O pedido de IBAN mais recente, já decidido ou não. */
+  ibanRequest: CompanyIbanRequest | null
+}
+
+export interface CompanyIbanRequest {
+  id: string
+  iban: string
+  status: 'PENDING' | 'APPROVED' | 'REJECTED'
+  note: string | null
+  proofSent: boolean
+  requestedAt: string
+}
+
+/** PUT /organizations/current/company: tudo obrigatório; o NIF não muda. */
+export interface CompanyDataInput {
+  name: string
+  email: string
+  address: string
+  postalCode: string
+  district: string
+  municipality: string
+  managerName: string
+  managerEmail: string
+  managerPhone: string
+}
 
 /** Cliente da empresa de publicidade: a marca entra só para acompanhar as suas campanhas. */
 export interface ClientInput {
@@ -653,17 +698,39 @@ export interface IndependentSignupResult {
   modelRequestId: string | null
 }
 
-/** Documento enviado pelo motorista independente depois de entrar (`POST /documents`), com a frente e o verso. */
+/**
+ * Documento a enviar (`POST /documents`); os ficheiros já seguiram com `uploadFile`. O verso é obrigatório no Cartão de
+ * Cidadão e no certificado de matrícula.
+ */
 export type DocumentSubmission =
   | { kind: 'CITIZEN_CARD'; frontFileId: string; backFileId: string }
   | { kind: 'VEHICLE_REGISTRATION'; vehicleId: string; frontFileId: string; backFileId: string }
+  | { kind: 'COMPANY_CERTIFICATE' | 'MANAGER_ID'; frontFileId: string; backFileId?: string }
+
+export type AccountDocumentKind = DocumentSubmission['kind']
 
 export interface SubmittedDocument {
   id: string
-  kind: DocumentSubmission['kind']
-  ownerType: 'USER' | 'VEHICLE'
+  kind: AccountDocumentKind
+  ownerType: PlatformDocument['ownerType']
   ownerId: string
   status: 'UPLOADED'
+}
+
+/** Documento da conta (GET /documents): do mais recente para o mais antigo; o primeiro de cada tipo é o atual. */
+export interface AccountDocument {
+  id: string
+  kind: AccountDocumentKind
+  ownerType: PlatformDocument['ownerType']
+  ownerId: string
+  status: DocumentStatus
+  /** O motivo, só quando recusado. */
+  reviewNote: string | null
+  frontFileId: string
+  frontFileName: string
+  backFileId: string | null
+  backFileName: string | null
+  submittedAt: string
 }
 
 /** O que uma conta ainda tem de enviar para a Via Media a poder validar (T-00.05). */

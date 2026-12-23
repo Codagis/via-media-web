@@ -1,30 +1,26 @@
 import { CompanyDataCard, CompanyDocumentsCard } from '@/components/common/company'
-import { IbanCard } from '@/components/common/payments'
 import type { WhiteLabel } from '@/shared/api/types'
 import { logoFromFile } from '@/shared/lib/image'
 import { toast } from '@/shared/ui/feedback'
-import { BrandLogo, Button, Card, CardBody, CardHeader, Field, Input, PageHeader } from '@/shared/ui/kit'
+import { BrandLogo, Button, Card, CardBody, CardHeader, Field, Input, Notice, PageHeader } from '@/shared/ui/kit'
 import { Palette } from 'lucide-react'
 import { DEFAULT_LABEL, useCompanyPage, useWhiteLabelCard } from './container'
 import './style.css'
 
 export default function CompanyPage() {
-  const { org, me } = useCompanyPage()
+  const { org, me, allowed } = useCompanyPage()
+  if (me && !allowed)
+    return (
+      <>
+        <PageHeader title="Dados da empresa" />
+        <Notice title="Sem acesso">Só o administrador da agência vê e altera os dados da empresa.</Notice>
+      </>
+    )
   return (
     <>
-      <PageHeader
-        title="Dados da empresa"
-        subtitle={
-          me?.directBrand
-            ? 'Os dados da sua marca e o IBAN validado.'
-            : 'Os seus dados, a morada e o IBAN aparecem às marcas clientes, para saberem para onde transferir.'
-        }
-      />
+      <PageHeader title="Dados da empresa" subtitle={me?.directBrand ? 'Os dados e os documentos da sua marca.' : 'Os dados e os documentos da sua empresa.'} />
       <div className="grid gap-5 lg:grid-cols-2">
-        <div className="space-y-5">
-          <CompanyDataCard />
-          <IbanCard />
-        </div>
+        <CompanyDataCard />
         <div className="space-y-5">
           <CompanyDocumentsCard />
           {org && <WhiteLabelCard key={org.id} initial={org.whiteLabel ?? null} />}
