@@ -302,7 +302,7 @@ function CampaignForm({
                       <ComboBox
                         value={field.value ?? ''}
                         onChange={(v) => field.onChange(v || null)}
-                        options={(clients.data ?? []).map((c) => ({ value: c.id, label: c.name }))}
+                        options={(clients.data?.content ?? []).map((c) => ({ value: c.id, label: c.name }))}
                         placeholder="Escreva ou escolha o cliente"
                       />
                     )}
@@ -319,7 +319,7 @@ function CampaignForm({
                   <div className="sm:col-span-2">
                     <p className="mb-1.5 text-[13px] font-semibold text-graphite">Logo da marca</p>
                     <div className="flex items-center gap-3">
-                      <BrandLogo src={field.value ?? selectedClient?.logoUrl} name={selectedClient?.name ?? company.data?.name ?? 'Logo'} className="size-14" />
+                      <BrandLogo src={field.value} name={selectedClient?.name ?? company.data?.name ?? 'Logo'} className="size-14" />
                       <div className="min-w-0 flex-1">
                         <Input
                           type="file"
@@ -335,7 +335,7 @@ function CampaignForm({
                             }
                           }}
                         />
-                        <p className="mt-1 text-[12px] text-muted">Aparece no card da campanha. Sem ficheiro, usa o logo do cliente. Até 5 MB.</p>
+                        <p className="mt-1 text-[12px] text-muted">Aparece no card da campanha. Até 5 MB.</p>
                       </div>
                       {field.value && (
                         <Button type="button" size="sm" variant="secondary" onClick={() => field.onChange(null)}>

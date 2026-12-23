@@ -51,6 +51,7 @@ import type {
   ChangeRequest,
   Client,
   ClientInput,
+  ClientQuery,
   CompanyDataInput,
   SignupInput,
   CompanySignupInput,
@@ -190,6 +191,9 @@ export const qk = {
   /** Uma página da lista de Problemas, com os filtros: começa por `issues`, por isso refresca com as outras. */
   issueList: (query: PaymentIssueQuery) => ['payment-issues', 'list', query] as const,
   issue: (kind: string, id: string) => ['payment-issues', kind, id] as const,
+  clients: ['agency-clients'] as const,
+  /** Uma página de clientes: começa por `clients`, por isso refresca com as outras. */
+  clientList: (query: ClientQuery) => ['agency-clients', query] as const,
   admin: ['admin'] as const,
 }
 
@@ -373,7 +377,8 @@ export const endpoints = {
   markAgencyPaymentsPaid: (ids: string[], proofName?: string) => api.post<{ count: number }>('/agency/payments/batch-paid', { ids, proofName }),
   /** Ficheiro SEPA (XML) com as transferências selecionadas, para importar no homebanking. Devolve o nome do ficheiro. */
   agencyPaymentFile: (ids: string[]) => download(`/agency/payment-file?ids=${encodeURIComponent(ids.join(','))}`),
-  clients: () => api.get<Client[]>('/agency/clients'),
+  /** Marcas da agência, por nome. A API devolve uma página; por omissão pede a maior (100). */
+  clients: (query: ClientQuery = {}) => api.page<Client>('/agency/clients', { size: MAX_PAGE_SIZE, ...query }),
   createClient: (body: ClientInput) => api.post<Client>('/agency/clients', body),
   updateClient: (id: string, body: ClientInput) => api.put<Client>(`/agency/clients/${id}`, body),
   brandPayments: () => api.get<BrandPayment[]>('/brand/payments'),

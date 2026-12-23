@@ -153,7 +153,7 @@ export function useCampaignForm({
   const [confirmPublish, setConfirmPublish] = useState(false)
   const { data: me } = useMe()
   const company = useQuery({ queryKey: qk.myOrg, queryFn: endpoints.myOrg })
-  const clients = useQuery({ queryKey: ['agency-clients'], queryFn: endpoints.clients })
+  const clients = useQuery({ queryKey: qk.clientList({}), queryFn: () => endpoints.clients() })
   const standards = company.data?.installDefaults ?? DEFAULT_INSTALL_DEFAULTS
   const plan = campaign?.paymentPlan
   const defaults: FormValues = campaign
@@ -206,7 +206,7 @@ export function useCampaignForm({
   const payingAgency = company.data?.servicePackage === 'PLATFORM_ONLY'
   const svc = usePlan()
   const watched = useWatch({ control })
-  const selectedClient = clients.data?.find((c) => c.id === watched.advertiserOrgId)
+  const selectedClient = clients.data?.content.find((c) => c.id === watched.advertiserOrgId)
   const quoteInput = useMemo(
     () => ({
       monthlyAmount: Number(watched.monthlyAmount) || null,

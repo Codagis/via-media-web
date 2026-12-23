@@ -21,14 +21,12 @@ import {
   audienceAllows,
   DAMAGE_POLICY,
   DEFAULT_INSTALL_DEFAULTS,
-  DISTRICTS,
   monthlyAmount,
-  MUNICIPALITIES,
   NATIONAL_ZONE,
   paymentPlanText,
   zoneLabel,
 } from '@/shared/lib/format'
-import { isEmail, isPostalCode, isValidIban, isValidNif, phoneProblem } from '@/shared/lib/fields'
+import { isEmail, isPostalCode, isValidNif, phoneProblem } from '@/shared/lib/fields'
 import { audit, emit, getDb, newId, notify, notifyCampaignOwners, nowIso, nowMs, org, platformUsers, toCampaignVehicle, usersOfOrg, type CvRow } from '../db'
 import { canonicalJson, sha256Hex } from '../domain/audit'
 import { installmentAmount, installmentDates } from '../domain/payout'
@@ -308,40 +306,67 @@ function quoteFor(
   )
 }
 
-/** Marca cadastrada pela empresa de publicidade: obrigatórios só o nome, o NIF e o e-mail. */
-function checkClient(body: Record<string, unknown>, ownUserEmail?: string) {
-  const errors: Record<string, string> = {}
-  if (String(body.name ?? '').trim().length < 2) errors.name = 'Indique o nome da marca.'
-  if (!isValidNif(String(body.nif ?? ''))) errors.nif = body.nif ? 'NIF inválido.' : 'Indique o NIF.'
-  const email = String(body.email ?? '').trim()
-  if (!isEmail(email)) errors.email = 'E-mail inválido.'
-  else if (email.toLowerCase() !== ownUserEmail?.toLowerCase() && getDb().users.some((u) => u.email.toLowerCase() === email.toLowerCase()))
-    errors.email = 'Já existe uma conta com este e-mail.'
-  if (body.postalCode && !isPostalCode(String(body.postalCode))) errors.postalCode = 'Use o formato 1234-567.'
-  if (body.district && !DISTRICTS.includes(String(body.district))) errors.district = 'Escolha um distrito da lista.'
-  if (body.municipality && !(MUNICIPALITIES[String(body.district)] ?? []).includes(String(body.municipality)))
-    errors.municipality = 'Escolha um concelho do distrito.'
-  if (body.iban && !isValidIban(String(body.iban))) errors.iban = 'IBAN inválido.'
-  if (body.managerPhone && phoneProblem(String(body.managerPhone))) errors.managerPhone = phoneProblem(String(body.managerPhone))
-  if (Object.keys(errors).length) throw badRequest('Verifique os dados da marca.', errors)
+/** Marca cliente, com as regras da API: o formato dá 400; o NIF, o e-mail e a morada incompleta dão 422. */
+function checkClient(body: Record<string, unknown>, agencyOrgId: string, current?: Organization) {
+  const text = (k: string) => String(body[k] ?? '').trim()
+  const format: Record<string, string> = {}
+  if (!text('name')) format.name = 'Indique o nome da marca.'
+  if (!text('nif')) format.nif = 'Indique o NIF.'
+  if (!text('email')) format.email = 'Indique o e-mail.'
+  else if (!isEmail(text('email'))) format.email = 'E-mail inválido.'
+  if (text('postalCode') && !isPostalCode(text('postalCode'))) format.postalCode = 'Use o formato 1234-567.'
+  if (text('managerPhone') && phoneProblem(text('managerPhone'))) format.managerPhone = 'Telefone inválido.'
+  if (Object.keys(format).length) throw new Problem(400, 'Pedido inválido', 'Verifique os campos assinalados.', 'invalid_request', format)
+  const rules: Record<string, string> = {}
+  const d = getDb()
+  const email = text('email').toLowerCase()
+  if (current) {
+    if (text('nif') !== current.nif) rules.nif = 'O NIF da marca não se altera. Registe outra marca se o NIF estiver errado.'
+    if (email !== current.email.toLowerCase()) rules.email = 'O e-mail da marca não se altera: é o acesso do utilizador da marca.'
+  } else {
+    if (!isValidNif(text('nif'))) rules.nif = 'NIF inválido: confira os algarismos.'
+    else if (d.orgs.some((o) => o.type === 'ADVERTISER' && o.agencyOrgId === agencyOrgId && o.nif === text('nif')))
+      rules.nif = 'Esta marca já é cliente da sua empresa.'
+    if (d.users.some((u) => u.email.toLowerCase() === email)) rules.email = 'Já existe uma conta com este e-mail.'
+  }
+  const address = ['address', 'postalCode', 'district', 'municipality'].map(text)
+  if (address.some(Boolean) && !address.every(Boolean)) rules.address = 'Indique a morada completa: rua, código postal, distrito e concelho.'
+  if (Object.keys(rules).length) throw new Problem(422, 'Regra de negócio', 'Verifique os campos assinalados.', 'domain_rule_violation', rules)
 }
 
-const clientFields = (body: Record<string, unknown>) => ({
-  name: String(body.name).trim(),
-  nif: String(body.nif ?? '').replace(/\D/g, ''),
-  email: String(body.email).trim(),
-  address: String(body.address ?? '').trim(),
-  postalCode: String(body.postalCode ?? '').trim(),
-  district: String(body.district ?? '').trim(),
-  municipality: String(body.municipality ?? '').trim(),
-  iban:
-    String(body.iban ?? '')
-      .replace(/\s+/g, '')
-      .toUpperCase() || null,
-  managerName: String(body.managerName ?? '').trim(),
-  managerEmail: String(body.email).trim(),
-  managerPhone: String(body.managerPhone ?? '').trim(),
-  logoUrl: (body.logoUrl as string | null) ?? null,
+const clientFields = (body: Record<string, unknown>) => {
+  const text = (k: string) => String(body[k] ?? '').trim()
+  return {
+    name: text('name'),
+    nif: text('nif'),
+    email: text('email').toLowerCase(),
+    address: text('address'),
+    postalCode: text('postalCode'),
+    district: text('district'),
+    municipality: text('municipality'),
+    managerName: text('managerName') || text('name'),
+    managerEmail: text('email').toLowerCase(),
+    managerPhone: text('managerPhone'),
+  }
+}
+
+/** A marca como a API a devolve (AgencyClientDto): sem IBAN nem logótipo. */
+const clientRow = (o: Organization): Client => ({
+  id: o.id,
+  name: o.name,
+  nif: o.nif,
+  email: o.email,
+  address: o.address || null,
+  postalCode: o.postalCode || null,
+  district: o.district || null,
+  municipality: o.municipality || null,
+  managerName: o.managerName || null,
+  managerEmail: o.managerEmail || null,
+  managerPhone: o.managerPhone || null,
+  approval: o.approval,
+  approvalNote: o.approval === 'REJECTED' ? (o.approvalNote ?? null) : null,
+  campaigns: getDb().campaigns.filter((c) => c.advertiserOrgId === o.id).length,
+  createdAt: o.createdAt,
 })
 
 export const campaignHandlers = [
@@ -350,23 +375,33 @@ export const campaignHandlers = [
   ),
 
   // --- clientes da empresa de publicidade -------------------------------------------------------------
-  route.get('/agency/clients', ({ user }) => {
+  route.get('/agency/clients', ({ user, url }) => {
     requireRoles(user, 'AGENCY_ADMIN', 'AGENCY_USER')
-    const d = getDb()
-    return d.orgs
-      .filter((o) => o.type === 'ADVERTISER' && o.agencyOrgId === user.orgId)
-      .map((o): Client => ({ ...o, campaigns: d.campaigns.filter((c) => c.advertiserOrgId === o.id).length }))
+    const page = Number(url.searchParams.get('page') ?? 0)
+    const size = Number(url.searchParams.get('size') ?? 20)
+    if (size > 100) throw badRequest('Peça no máximo 100 marcas por página.', { size: 'Peça no máximo 100 marcas por página.' })
+    const q = (url.searchParams.get('q') ?? '').trim().toLowerCase()
+    const approval = url.searchParams.get('approval')
+    const rows = getDb()
+      .orgs.filter((o) => o.type === 'ADVERTISER' && o.agencyOrgId === user.orgId)
+      .filter((o) => !approval || o.approval === approval)
+      .filter((o) => !q || [o.name, o.nif, o.email].some((v) => v.toLowerCase().includes(q)))
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map(clientRow)
+    return pageOf(rows, page, size)
   }),
 
   route.post('/agency/clients', ({ user, body }) => {
     requireRoles(user, 'AGENCY_ADMIN', 'AGENCY_USER')
-    checkClient(body)
+    if (org(user.orgId).directBrand) throw new Problem(422, 'Regra de negócio', 'Uma marca com contrato direto não regista clientes.', 'domain_rule_violation')
+    checkClient(body, user.orgId)
     const d = getDb()
     const now = nowIso()
     const o: Organization = {
       id: newId(),
       type: 'ADVERTISER',
       ...clientFields(body),
+      iban: null,
       ibanProofName: null,
       ibanRequest: null,
       // A marca fica pendente até a Via Media validar; a empresa de publicidade continua a trabalhar com ela.
@@ -391,21 +426,20 @@ export const campaignHandlers = [
     d.users.push(contact)
     notify(platformUsers('PLATFORM_ADMIN'), 'Conta para validar', `${org(user.orgId).name} cadastrou a marca ${o.name}.`, '/admin/accounts')
     audit(user.name, 'client.create', `organization/${o.id}`, null, { name: o.name })
-    return { ...o, campaigns: 0 }
+    return clientRow(o)
   }),
 
   route.put('/agency/clients/:id', ({ user, params, body }) => {
     requireRoles(user, 'AGENCY_ADMIN', 'AGENCY_USER')
     const d = getDb()
-    const o = find(d.orgs, params.id, 'Marca')
-    if (o.agencyOrgId !== user.orgId) throw forbidden()
-    checkClient(body, o.managerEmail)
+    const o = d.orgs.find((x) => x.id === params.id && x.type === 'ADVERTISER' && x.agencyOrgId === user.orgId)
+    if (!o) throw new Problem(404, 'Não encontrado', 'Marca não encontrada.', 'not_found')
+    checkClient(body, user.orgId, o)
     const contact = d.users.find((u) => u.orgId === o.id)
     Object.assign(o, clientFields(body))
-    if (contact) Object.assign(contact, { name: o.managerName || o.name, email: o.managerEmail, phone: o.managerPhone })
-    for (const c of d.campaigns) if (c.advertiserOrgId === o.id && c.status === 'DRAFT') c.advertiserName = o.name
+    if (contact) Object.assign(contact, { name: o.managerName, phone: o.managerPhone })
     audit(user.name, 'client.update', `organization/${o.id}`, null, { name: o.name })
-    return { ...o, campaigns: d.campaigns.filter((c) => c.advertiserOrgId === o.id).length }
+    return clientRow(o)
   }),
 
   /** Pagamentos › A pagar da marca: um pagamento por campanha, à agência. */
