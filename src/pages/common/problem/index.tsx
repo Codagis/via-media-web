@@ -1,13 +1,14 @@
 import { FilePreview } from '@/components/common/filePreview'
-import { ISSUE_STATUS } from '@/components/common/problems'
+import { ISSUE_STATUS } from '@/components/common/problemList'
 import { ApiError } from '@/shared/api/client'
 import { endpoints } from '@/shared/api/endpoints'
-import type { IssueSide } from '@/shared/api/types'
+import type { IssueSide, PaymentIssueMessage } from '@/shared/api/types'
 import { dateTime, money, PAYMENT_ISSUE } from '@/shared/lib/format'
 import { Badge, Button, Card, cn, ErrorBox, Field, FileField, Loading, Modal, Notice, PageHeader, Textarea } from '@/shared/ui/kit'
-import { CircleCheck, FileUp, LifeBuoy, Paperclip, Send, X } from 'lucide-react'
+import { CircleCheck, ExternalLink, FileUp, LifeBuoy, Paperclip, Send, X } from 'lucide-react'
 import { Link } from 'react-router'
-import { EVENT_TONE, useNoteModal, useProblemPage } from './container'
+import { MAX_MESSAGE, MAX_NOTE } from '@/shared/lib/paymentIssues'
+import { EVENT_TONE, useAttachmentModal, useNoteModal, useProblemPage } from './container'
 import './style.css'
 
 export default function ProblemPage({ base, back }: { base: string; back?: string }) {
@@ -15,12 +16,18 @@ export default function ProblemPage({ base, back }: { base: string; back?: strin
     kind,
     id,
     r,
+    messages,
     isLoading,
     error,
+    refetch,
+    actions,
+    paymentLink,
     text,
     setText,
     file,
     setFile,
+    pickFile,
+    validate,
     viewing,
     setViewing,
     fileInput,
@@ -36,22 +43,20 @@ export default function ProblemPage({ base, back }: { base: string; back?: strin
     count,
     send,
     resend,
-  } = useProblemPage()
+  } = useProblemPage(base)
   // Chaves no corpo: o scrollIntoView pode devolver uma promessa, e o efeito não pode devolver nada além de uma função.
   // Recibo recusado: quem recebe envia o documento corrigido aqui mesmo, e ele volta a conferência.
   if (isLoading) return <Loading />
-  if (error || !r) return <ErrorBox error={error} />
-  const resolved = r.status === 'RESOLVED'
-  const rejection = r.issue.reason === 'RECEIPT_REJECTED'
-  const canResend = !resolved && rejection && r.kind === 'PAYOUT' && r.me === 'REPORTER' && r.targetStatus === 'REJECTED'
-  const resent = !resolved && rejection && r.kind === 'PAYOUT' && r.targetStatus !== 'REJECTED'
-  // Quem reportou ou quem pagou dá o problema por resolvido; a Via Media também, quando lhe pediram ajuda.
-  // Num recibo recusado, a conversa fecha-se quando quem paga aceita o recibo corrigido (ou o dá por resolvido).
-  const canResolve =
-    !resolved && ((r.me === 'REPORTER' && r.issue.reason !== 'RECEIPT_REJECTED') || r.me === 'PAYER' || (r.me === 'PLATFORM' && !!r.issue.escalatedAt))
-  const canEscalate = !resolved && !r.platformIsParty && !r.issue.escalatedAt && r.me !== 'PLATFORM'
-  // Quem enviou o recibo recusado responde sempre com o recibo corrigido em anexo.
-  const needsFile = rejection && r.kind === 'PAYOUT' && r.me === 'REPORTER'
+  if (error || !r)
+    return (
+      <Card className="space-y-3 p-5">
+        <ErrorBox error={error} />
+        <Button size="sm" variant="secondary" onClick={() => void refetch()}>
+          Tentar de novo
+        </Button>
+      </Card>
+    )
+  const { resolved, rejection, canResend, resent, canResolve, canEscalate, needsFile, noteRequired } = actions!
   const mine = (side: IssueSide) => side === r.me
   // Na app do motorista o ecrã é sempre de telemóvel, mesmo com a janela larga: tudo numa coluna.
   const narrow = base === '/driver'
@@ -66,17 +71,17 @@ export default function ProblemPage({ base, back }: { base: string; back?: strin
       <div className={narrow ? 'grid gap-4' : 'grid gap-4 lg:grid-cols-[1fr_300px]'}>
         <Card className={cn('flex flex-col', narrow ? 'min-h-[320px]' : 'min-h-[420px]')}>
           <div className="border-b border-line px-5 py-3 text-[13px]">
-            <span className="font-semibold">{PAYMENT_ISSUE[r.issue.reason]}</span>
+            <span className="font-semibold">{PAYMENT_ISSUE[r.reason]}</span>
             <span className="text-muted">
               {' '}
               {rejection
-                ? `· recusado por ${r.issue.byName}${r.payerName !== r.issue.byName ? ` (${r.payerName})` : ''}, ${dateTime(r.issue.at)}`
-                : `· reportado por ${r.issue.byName}${r.receiverName !== r.issue.byName ? ` (${r.receiverName})` : ''}, ${dateTime(r.issue.at)}`}
+                ? `· recusado por ${r.openedByName}${r.payerName !== r.openedByName ? ` (${r.payerName})` : ''}, ${dateTime(r.openedAt)}`
+                : `· reportado por ${r.openedByName}${r.receiverName !== r.openedByName ? ` (${r.receiverName})` : ''}, ${dateTime(r.openedAt)}`}
             </span>
           </div>
           <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4 sm:px-5" aria-live="polite">
             {!count && <p className="text-center text-[13px] text-muted">Ainda sem mensagens. Escreva abaixo para explicar o que aconteceu.</p>}
-            {r.issue.messages?.map((m) =>
+            {messages.map((m) =>
               m.event ? (
                 <p key={m.id} className="text-center text-[12px] text-muted">
                   <span className={cn('inline-block rounded-full px-3 py-1', EVENT_TONE[m.event])}>
@@ -96,7 +101,7 @@ export default function ProblemPage({ base, back }: { base: string; back?: strin
                       {m.side === 'PLATFORM' ? ' · Via Media' : ''} · {dateTime(m.at)}
                     </p>
                     {m.text && <p className="whitespace-pre-wrap">{m.text}</p>}
-                    {m.attachmentName && (
+                    {m.fileId && (
                       <button
                         type="button"
                         onClick={() => setViewing(m)}
@@ -106,7 +111,7 @@ export default function ProblemPage({ base, back }: { base: string; back?: strin
                         )}
                       >
                         <Paperclip className="size-3.5 shrink-0" />
-                        <span className="truncate">{m.attachmentName}</span>
+                        <span className="truncate">Ver anexo</span>
                       </button>
                     )}
                   </div>
@@ -117,10 +122,10 @@ export default function ProblemPage({ base, back }: { base: string; back?: strin
           </div>
           {resolved ? (
             <div className="border-t border-line px-5 py-3 text-[13px] text-muted">
-              Resolvido por {r.issue.resolvedBy}, {dateTime(r.issue.resolvedAt)}.
-              {r.issue.resolutionNote && (
+              Resolvido por {r.resolvedByName}, {dateTime(r.resolvedAt)}.
+              {r.resolutionNote && (
                 <span className="mt-1 block text-graphite">
-                  <strong>Nota:</strong> {r.issue.resolutionNote}
+                  <strong>Nota:</strong> {r.resolutionNote}
                 </span>
               )}
               <span className="mt-1 block">Se voltar a acontecer, reporte um problema novo no pagamento.</span>
@@ -130,6 +135,8 @@ export default function ProblemPage({ base, back }: { base: string; back?: strin
               className="space-y-2 border-t border-line p-3"
               onSubmit={(e) => {
                 e.preventDefault()
+                const invalid = validate()
+                if (invalid) return setErrors(invalid)
                 send.mutate(undefined, { onError: (er) => setErrors(er instanceof ApiError ? er.fieldErrors : {}) })
               }}
             >
@@ -139,7 +146,11 @@ export default function ProblemPage({ base, back }: { base: string; back?: strin
                     Para responder à recusa, anexe o recibo corrigido (pode juntar uma mensagem).
                   </p>
                 )}
-                {errors.attachmentName && <p className="mb-1.5 text-[12px] text-bad">{errors.attachmentName}</p>}
+                {errors.fileId && (
+                  <p id="problem-file-error" className="mb-1.5 text-[12px] text-bad">
+                    {errors.fileId}
+                  </p>
+                )}
                 {file && (
                   <span className="mb-1.5 flex max-w-full items-center gap-1.5 rounded-lg bg-surface px-2 py-1 text-[12px] font-semibold text-navy">
                     <Paperclip className="size-3.5 shrink-0 text-electric" />
@@ -151,7 +162,10 @@ export default function ProblemPage({ base, back }: { base: string; back?: strin
                 )}
                 <Textarea
                   aria-label="Mensagem"
+                  aria-invalid={!!errors.text}
+                  aria-describedby={errors.text ? 'problem-text-error' : undefined}
                   rows={2}
+                  maxLength={MAX_MESSAGE}
                   value={text}
                   placeholder="Escreva uma mensagem…"
                   onChange={(e) => {
@@ -165,15 +179,19 @@ export default function ProblemPage({ base, back }: { base: string; back?: strin
                     }
                   }}
                 />
-                {errors.text && <p className="mt-1 text-[12px] text-bad">{errors.text}</p>}
+                {errors.text && (
+                  <p id="problem-text-error" className="mt-1 text-[12px] text-bad">
+                    {errors.text}
+                  </p>
+                )}
               </div>
               <input
                 ref={fileInput}
                 type="file"
-                accept=".pdf,image/*"
+                accept=".pdf,.jpg,.jpeg,.png,.heic,.heif,image/*"
                 className="hidden"
                 onChange={(e) => {
-                  setFile(e.target.files?.[0] ?? null)
+                  pickFile(e.target.files?.[0] ?? null)
                   e.target.value = ''
                 }}
               />
@@ -253,40 +271,19 @@ export default function ProblemPage({ base, back }: { base: string; back?: strin
               </Button>
             </Card>
           )}
-          {!!r.issue.escalatedAt && (
+          {!!r.escalatedAt && (
             <Notice tone="blue" icon={<LifeBuoy className="size-4" />}>
-              {r.issue.escalatedBy} pediu ajuda à Via Media em {dateTime(r.issue.escalatedAt)}.
+              {r.escalatedByName ?? 'Uma das partes'} pediu ajuda à Via Media em {dateTime(r.escalatedAt)}.
             </Notice>
           )}
-          {r.paymentLink && (
-            <Link to={r.paymentLink} className="block text-[13px] font-semibold text-electric">
+          {paymentLink && (
+            <Link to={paymentLink} className="block text-[13px] font-semibold text-electric">
               Ver o pagamento em Pagamentos
             </Link>
           )}
         </div>
       </div>
-      <Modal
-        open={!!viewing}
-        wide
-        onClose={() => setViewing(null)}
-        title={viewing?.attachmentName ?? ''}
-        subtitle={viewing ? `Enviado por ${viewing.byName} · ${dateTime(viewing.at)}` : ''}
-      >
-        {viewing && (
-          <FilePreview
-            fileId={viewing.fileId}
-            fileName={viewing.attachmentName!}
-            title={viewing.attachmentName!}
-            fallback={[
-              `Anexo da conversa: ${r.campaignTitle}`,
-              `Enviado por: ${viewing.byName}`,
-              `Ficheiro original: ${viewing.attachmentName}`,
-              `Enviado: ${dateTime(viewing.at)}`,
-              'Copia de demonstracao gerada pela Via Media.',
-            ]}
-          />
-        )}
-      </Modal>
+      <AttachmentModal message={viewing} onClose={() => setViewing(null)} campaignTitle={r.campaignTitle} />
       <NoteModal
         open={asking}
         onClose={() => setAsking(false)}
@@ -300,12 +297,50 @@ export default function ProblemPage({ base, back }: { base: string; back?: strin
         open={resolving}
         onClose={() => setResolving(false)}
         title="Marcar como resolvido"
-        hint="Opcional: como ficou resolvido."
+        hint={noteRequired ? 'Obrigatório: a decisão da Via Media, que os dois lados vão ler.' : 'Opcional: como ficou resolvido.'}
+        required={noteRequired}
         confirm="Marcar como resolvido"
         action={(note) => endpoints.resolvePaymentIssue(kind, id, note)}
         success="Problema resolvido: a outra parte foi avisada"
       />
     </>
+  )
+}
+
+function AttachmentModal({ message, onClose, campaignTitle }: { message: PaymentIssueMessage | null; onClose: () => void; campaignTitle: string }) {
+  const { fileId, http, link, name, kind } = useAttachmentModal(message)
+  return (
+    <Modal open={!!message} wide onClose={onClose} title={name} subtitle={message ? `Enviado por ${message.byName} · ${dateTime(message.at)}` : ''}>
+      {message && !http && (
+        <FilePreview
+          fileId={fileId}
+          fileName={name}
+          title={name}
+          fallback={[
+            `Anexo da conversa: ${campaignTitle}`,
+            `Enviado por: ${message.byName}`,
+            `Enviado: ${dateTime(message.at)}`,
+            'Copia de demonstracao gerada pela Via Media.',
+          ]}
+        />
+      )}
+      {message && http && (link.isLoading ? <Loading /> : link.error ? <ErrorBox error={link.error} /> : null)}
+      {message && http && link.data && (
+        <div className="space-y-3">
+          {kind === 'pdf' && <iframe title={name} src={link.data.url} className="h-[52vh] w-full rounded-lg border border-line" />}
+          {kind === 'image' && <img src={link.data.url} alt={name} className="mx-auto max-h-[52vh] max-w-full rounded-lg object-contain" />}
+          <a
+            href={link.data.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-electric"
+          >
+            <ExternalLink className="size-4" />
+            Abrir o ficheiro noutro separador
+          </a>
+        </div>
+      )}
+    </Modal>
   )
 }
 
@@ -317,6 +352,7 @@ function NoteModal({
   confirm,
   action,
   success,
+  required,
 }: {
   open: boolean
   onClose: () => void
@@ -325,8 +361,9 @@ function NoteModal({
   confirm: string
   action: (note?: string) => Promise<unknown>
   success: string
+  required?: boolean
 }) {
-  const { note, setNote, close, act } = useNoteModal({ onClose, action, success })
+  const { note, setNote, error, close, act, submit } = useNoteModal({ onClose, action, success, required })
   return (
     <Modal
       open={open}
@@ -337,14 +374,14 @@ function NoteModal({
           <Button variant="secondary" onClick={close}>
             Cancelar
           </Button>
-          <Button loading={act.isPending} onClick={() => act.mutate(undefined)}>
+          <Button loading={act.isPending} onClick={submit}>
             {confirm}
           </Button>
         </>
       }
     >
-      <Field label="Nota" hint={hint}>
-        <Textarea value={note} onChange={(e) => setNote(e.target.value)} />
+      <Field label="Nota" hint={hint} error={error ?? undefined} required={required}>
+        <Textarea aria-label="Nota" value={note} maxLength={MAX_NOTE} onChange={(e) => setNote(e.target.value)} />
       </Field>
     </Modal>
   )

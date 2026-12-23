@@ -1,4 +1,5 @@
-import { problemLink } from '@/components/common/problems'
+import { problemLink } from '@/components/common/problemList'
+import { reportProblem } from '@/shared/lib/paymentIssues'
 import { ApiError } from '@/shared/api/client'
 import { endpoints } from '@/shared/api/endpoints'
 import type { IssueKind, PaymentIssue, PaymentIssueReason } from '@/shared/api/types'
@@ -70,9 +71,9 @@ export function ReportIssueButton({
   const send = useAction(() => endpoints.reportPaymentIssue({ kind, id, reason, note: note.trim() || undefined }), {
     success: `Problema reportado: ${payer} foi avisado`,
     invalidate,
-    onSuccess: (row) => {
+    onSuccess: ({ issue }) => {
       close()
-      navigate(problemLink(area, row.kind, row.id))
+      navigate(problemLink(area, issue.kind, issue.id))
     },
   })
   // Um problema por resolver já está com quem pagou: não se reporta outro em cima.
@@ -96,7 +97,11 @@ export function ReportIssueButton({
             <Button
               variant="danger"
               loading={send.isPending}
-              onClick={() => send.mutate(undefined, { onError: (e) => setErrors(e instanceof ApiError ? e.fieldErrors : {}) })}
+              onClick={() => {
+                const problem = reportProblem(reason, note)
+                if (problem) return setErrors({ note: problem })
+                send.mutate(undefined, { onError: (e) => setErrors(e instanceof ApiError ? e.fieldErrors : {}) })
+              }}
             >
               Avisar quem pagou
             </Button>
@@ -127,7 +132,15 @@ export function ReportIssueButton({
             ))}
           </div>
           <Field label="Detalhes" error={errors.note} required={reason === 'OTHER'} hint="Segue no aviso a quem pagou.">
-            <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ex.: a transferência ainda não entrou na conta." />
+            <Textarea
+              value={note}
+              maxLength={2000}
+              onChange={(e) => {
+                setNote(e.target.value)
+                setErrors({})
+              }}
+              placeholder="Ex.: a transferência ainda não entrou na conta."
+            />
           </Field>
           <Notice tone="neutral">
             Abre uma conversa com {payer} em Problemas. Quando estiver resolvido, qualquer um dos dois o marca como resolvido. Se não se resolver, pode pedir
