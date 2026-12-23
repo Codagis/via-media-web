@@ -1,8 +1,12 @@
-import { API_MODE, MAX_PAGE_SIZE, api, download, pagedPath } from './client'
+import { API_MODE, ApiError, MAX_PAGE_SIZE, api, download, pagedPath } from './client'
 import type {
   AccountDocument,
   Company,
   CompanyIbanRequest,
+  AgencyInstaller,
+  InstallerInput,
+  InstallerInvite,
+  InstallerRegistration,
   UploadSlot,
   UploadedFile,
   MyPlan,
@@ -54,6 +58,7 @@ import type {
   ChangeRequest,
   Client,
   ClientInput,
+  ClientQuery,
   CompanyDataInput,
   SignupInput,
   CompanySignupInput,
@@ -193,6 +198,9 @@ export const qk = {
   /** Uma página da lista de Problemas, com os filtros: começa por `issues`, por isso refresca com as outras. */
   issueList: (query: PaymentIssueQuery) => ['payment-issues', 'list', query] as const,
   issue: (kind: string, id: string) => ['payment-issues', kind, id] as const,
+  clients: ['agency-clients'] as const,
+  /** Uma página de clientes: começa por `clients`, por isso refresca com as outras. */
+  clientList: (query: ClientQuery) => ['agency-clients', query] as const,
   admin: ['admin'] as const,
 }
 
@@ -380,7 +388,8 @@ export const endpoints = {
   markAgencyPaymentsPaid: (ids: string[], proofName?: string) => api.post<{ count: number }>('/agency/payments/batch-paid', { ids, proofName }),
   /** Ficheiro SEPA (XML) com as transferências selecionadas, para importar no homebanking. Devolve o nome do ficheiro. */
   agencyPaymentFile: (ids: string[]) => download(`/agency/payment-file?ids=${encodeURIComponent(ids.join(','))}`),
-  clients: () => api.get<Client[]>('/agency/clients'),
+  /** Marcas da agência, por nome. A API devolve uma página; por omissão pede a maior (100). */
+  clients: (query: ClientQuery = {}) => api.page<Client>('/agency/clients', { size: MAX_PAGE_SIZE, ...query }),
   createClient: (body: ClientInput) => api.post<Client>('/agency/clients', body),
   updateClient: (id: string, body: ClientInput) => api.put<Client>(`/agency/clients/${id}`, body),
   brandPayments: () => api.get<BrandPayment[]>('/brand/payments'),
@@ -404,10 +413,17 @@ export const endpoints = {
   /** Uma das partes (ou a Via Media, com nota obrigatória) dá o problema por resolvido; os outros são avisados. */
   resolvePaymentIssue: (kind: string, id: string, note?: string) => api.post<PaymentIssueDetail>(`/payment-issues/${kind}/${id}/resolve`, { note }),
   campaignPhotos: (id: string, plate: string) => api.get<Photo[]>(`/campaigns/${id}/photos${qs({ plate })}`),
-  installers: () => api.get<{ linked: (Organization & { users: string[] })[]; invites: AccountInvite[] }>('/agency/installers'),
-  lookupInstaller: (nif: string) => api.get<{ id: string; name: string; linked: boolean } | null>(`/agency/installers/lookup${qs({ nif })}`),
-  addInstaller: (body: { nif: string; companyName: string; name: string; email: string; phone: string }) =>
-    api.post<{ linked: string | null; invite: AccountInvite | null }>('/agency/installers', body),
+  /** Os instaladores ligados à agência e os convites por aceitar (a API não pagina nem filtra esta lista). */
+  installers: () => api.get<{ linked: AgencyInstaller[]; invites: InstallerInvite[] }>('/agency/installers'),
+  /** O instalador com este NIF, ou `null` se ainda não tem conta (a API responde 404). */
+  lookupInstaller: (nif: string) =>
+    api.get<{ id: string; name: string; linked: boolean }>(`/agency/installers/lookup${qs({ nif })}`).catch((e: unknown) => {
+      if (e instanceof ApiError && e.status === 404) return null
+      throw e
+    }),
+  addInstaller: (body: InstallerInput) => api.post<InstallerRegistration>('/agency/installers', body),
+  /** Remove só a ligação à agência: a conta do instalador e as outras ligações ficam. */
+  removeInstaller: (id: string) => api.del<void>(`/agency/installers/${id}`),
   dashboard: (id: string) => api.get<CampaignDashboard>(`/campaigns/${id}/dashboard`),
   positions: (id: string) => api.get<VehiclePosition[]>(`/campaigns/${id}/positions`),
   report: (id: string) => api.get<CampaignReport>(`/campaigns/${id}/report`),

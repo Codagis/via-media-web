@@ -198,15 +198,32 @@ export interface ClientInput {
   postalCode: string
   district: string
   municipality: string
-  iban: string
   managerName: string
   managerPhone: string
-  logoUrl: string | null
 }
 
-export interface Client extends Organization {
+/** Marca cliente da agência, como a API a devolve (AgencyClientDto). */
+export interface Client {
+  id: string
+  name: string
+  nif: string
+  email: string
+  address: string | null
+  postalCode: string | null
+  district: string | null
+  municipality: string | null
+  managerName: string | null
+  managerEmail: string | null
+  managerPhone: string | null
+  approval: AccountApproval
+  /** O motivo, só quando a marca foi recusada. */
+  approvalNote: string | null
   campaigns: number
+  createdAt: string
 }
+
+/** Pesquisa (nome, NIF ou e-mail), estado da validação e página da lista de clientes. */
+export type ClientQuery = { q?: string; approval?: AccountApproval; page?: number; size?: number }
 
 /** Dados que o motorista escreve no cadastro e pode corrigir na área "Dados" da app. */
 export interface DriverProfile {
@@ -783,6 +800,47 @@ export interface AccountInvite extends AccountInviteInput {
   createdById: string
   createdByName: string
   createdAt: string
+}
+
+/** Instalador ligado à agência, como a API o devolve (AgencyInstallerDto): `users` são os nomes das pessoas com conta. */
+export interface AgencyInstaller {
+  id: string
+  name: string
+  nif: string
+  email: string | null
+  managerName: string | null
+  managerPhone: string | null
+  approval: AccountApproval
+  users: string[]
+}
+
+/** Convite de instalador por aceitar (InstallerInviteDto): o link não vem aqui, só na resposta ao registo. */
+export interface InstallerInvite {
+  id: string
+  companyName: string
+  nif: string
+  name: string
+  email: string
+  phone: string
+  expiresAt: string
+  createdByName: string
+  createdAt: string
+}
+
+/** Registo de um instalador: se já tem conta na Via Media, basta o NIF. */
+export interface InstallerInput {
+  nif: string
+  companyName?: string
+  name?: string
+  email?: string
+  phone?: string
+}
+
+/** Resposta ao registo: o instalador ligado, ou o convite com o caminho de ativação (`/ativar/{token}`), que só vem aqui. */
+export interface InstallerRegistration {
+  linked: AgencyInstaller | null
+  invite: InstallerInvite | null
+  activationPath: string | null
 }
 
 /**

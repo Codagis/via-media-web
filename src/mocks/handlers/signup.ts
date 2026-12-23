@@ -2,11 +2,14 @@ import type {
   AccountDocumentKind,
   AccountInvite,
   AccountInviteInput,
+  AgencyInstaller,
   CompanySignupInput,
   CompanySignupResult,
   DriverProfile,
   IndependentSignupResult,
   PlatformDocument,
+  InstallerInvite,
+  InstallerRegistration,
   SubmittedDocument,
   Vehicle,
   VatRegime,
@@ -23,7 +26,7 @@ import { accountInviteErrors, COMPANY_KIND, nifKey, type TakenAccounts } from '.
 import { isValidIban, isValidNif, makeNif, makePtIban } from '../domain/fiscal'
 import { addVehicle, BODY_TYPES, catalogBrands, checkVehicle, STORED_KIND, verifyDocument } from './fleet'
 import { checkProfile, toCurrentUser } from './identity'
-import { badRequest, conflict, find, forbidden, Problem, requireRoles, route } from './http'
+import { badRequest, conflict, find, Problem, requireRoles, route } from './http'
 import { agencyPlan, planHas } from '../domain/plans'
 import { isEmail, isPostalCode } from '@/shared/lib/fields'
 import { rolesFromPerms } from '@/shared/lib/teamAccess'
@@ -34,6 +37,34 @@ import { companySignupErrors, companySignupRequest, independentSignupErrors, ind
 import { carCategories, catalogEntry } from '@/shared/lib/vehicleList'
 import { uploadNameFor } from '@/shared/lib/fileStore'
 import { applyPlan, DEFAULT_PLAN_ID, plansOf } from '../domain/plans'
+
+/** O instalador e o convite como a API os devolve à agência (o link do convite só vem na resposta ao registo). */
+const installerRow = (o: Organization): AgencyInstaller => ({
+  id: o.id,
+  name: o.name,
+  nif: o.nif,
+  email: o.email || null,
+  managerName: o.managerName || null,
+  managerPhone: o.managerPhone || null,
+  approval: o.approval,
+  users: getDb()
+    .users.filter((u) => u.orgId === o.id)
+    .map((u) => u.name),
+})
+
+const installerInviteRow = (i: AccountInvite): InstallerInvite => ({
+  id: i.id,
+  companyName: i.companyName,
+  nif: i.nif,
+  name: i.name,
+  email: i.email,
+  phone: i.phone,
+  expiresAt: i.expiresAt,
+  createdByName: i.createdByName,
+  createdAt: i.createdAt,
+})
+
+const installerRule = (detail: string, errors?: Record<string, string>) => new Problem(422, 'Regra de negócio', detail, 'domain_rule_violation', errors)
 
 const ROLE_OF: Record<SignupType, Role> = {
   AGENCY: 'AGENCY_ADMIN',
@@ -608,28 +639,29 @@ export const signupHandlers = [
     const d = getDb()
     const linked = d.orgs.filter((o) => o.type === 'INSTALLER_COMPANY' && o.installerFor?.includes(user.orgId))
     const invites = d.accountInvites.filter((i) => i.kind === 'INSTALLER' && i.agencyOrgId === user.orgId && inviteStatus(i) === 'PENDING')
-    return { linked: linked.map((o) => ({ ...o, users: d.users.filter((u) => u.orgId === o.id).map((u) => u.name) })), invites }
+    return { linked: linked.map(installerRow), invites: invites.map(installerInviteRow) }
   }),
 
   /** Se o instalador já tem conta na Via Media, basta o NIF: fica ligado também a esta empresa. */
   route.get('/agency/installers/lookup', ({ user, url }) => {
     requireRoles(user, 'AGENCY_ADMIN', 'AGENCY_USER')
     const nif = String(url.searchParams.get('nif') ?? '').replace(/\D/g, '')
-    if (!isValidNif(nif)) throw badRequest('NIF inválido.', { nif: 'NIF inválido.' })
+    if (!isValidNif(nif)) throw installerRule('Verifique os campos assinalados.', { nif: 'NIF inválido: confira os algarismos.' })
     const o = getDb().orgs.find((x) => x.type === 'INSTALLER_COMPANY' && x.nif === nif)
-    return o ? { id: o.id, name: o.name, linked: !!o.installerFor?.includes(user.orgId) } : null
+    if (!o) throw new Problem(404, 'Não encontrado', 'Não há nenhum instalador com este NIF. Envie-lhe um convite.', 'not_found')
+    return { id: o.id, name: o.name, linked: !!o.installerFor?.includes(user.orgId) }
   }),
 
-  route.post('/agency/installers', ({ user, body }) => {
+  route.post('/agency/installers', ({ user, body }): InstallerRegistration => {
     requireRoles(user, 'AGENCY_ADMIN', 'AGENCY_USER')
     const d = getDb()
     const agency = getDb().orgs.find((o) => o.id === user.orgId)!
-    if (!planHas(agencyPlan(d, agency.id), 'INSTALLERS')) throw forbidden('A gestão de instaladores não está incluída no seu plano.')
+    if (!planHas(agencyPlan(d, agency.id), 'INSTALLERS')) throw installerRule('A gestão de instaladores não está incluída no seu plano.')
     const nif = String(body.nif ?? '').replace(/\D/g, '')
     const existing = d.orgs.find((o) => o.type === 'INSTALLER_COMPANY' && o.nif === nif)
     if (existing) {
       // Atribuição automática: o mesmo instalador trabalha para mais de uma empresa.
-      if (existing.installerFor?.includes(user.orgId)) throw conflict('Este instalador já trabalha consigo.')
+      if (existing.installerFor?.includes(user.orgId)) throw conflict('Este instalador já trabalha com a sua empresa.')
       existing.installerFor = [...(existing.installerFor ?? []), user.orgId]
       notify(
         d.users.filter((u) => u.orgId === existing.id).map((u) => u.id),
@@ -638,7 +670,7 @@ export const signupHandlers = [
         '/installer',
       )
       audit(user.name, 'installer.link', `organization/${existing.id}`, null, { agency: agency.name })
-      return { linked: existing.name, invite: null }
+      return { linked: installerRow(existing), invite: null, activationPath: null }
     }
     const input: AccountInviteInput = {
       kind: 'INSTALLER',
@@ -650,7 +682,7 @@ export const signupHandlers = [
       phone: String(body.phone ?? '').trim(),
     }
     const errors = accountInviteErrors(input, takenAccounts())
-    if (Object.keys(errors).length) throw badRequest('Verifique os dados do instalador.', errors)
+    if (Object.keys(errors).length) throw installerRule('Verifique os campos assinalados.', errors)
     const token = Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => b.toString(16).padStart(2, '0')).join('')
     const invite: AccountInvite = {
       id: newId(),
@@ -665,7 +697,17 @@ export const signupHandlers = [
     }
     d.accountInvites.push(invite)
     audit(user.name, 'installer.invite', `account_invite/${invite.id}`, null, { companyName: input.companyName, nif })
-    return { linked: null, invite }
+    return { linked: null, invite: installerInviteRow(invite), activationPath: `/ativar/${token}` }
+  }),
+
+  /** Remove só a ligação a esta empresa: a conta do instalador e as outras ligações ficam. */
+  route.delete('/agency/installers/:id', ({ user, params }) => {
+    requireRoles(user, 'AGENCY_ADMIN', 'AGENCY_USER')
+    const o = getDb().orgs.find((x) => x.id === params.id && x.type === 'INSTALLER_COMPANY' && x.installerFor?.includes(user.orgId))
+    if (!o) throw new Problem(404, 'Não encontrado', 'Instalador não encontrado.', 'not_found')
+    o.installerFor = o.installerFor!.filter((id) => id !== user.orgId)
+    audit(user.name, 'installer.unlink', `organization/${o.id}`, null, { agencyOrgId: user.orgId })
+    return null
   }),
 
   route.post('/signup/independent', ({ body }) => independentSignup(body), { auth: false }),
