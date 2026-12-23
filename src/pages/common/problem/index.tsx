@@ -135,6 +135,8 @@ export default function ProblemPage({ base, back }: { base: string; back?: strin
               className="space-y-2 border-t border-line p-3"
               onSubmit={(e) => {
                 e.preventDefault()
+                // O Enter na caixa submete mesmo com o botão bloqueado: sem isto, a mensagem seguia duas vezes.
+                if (send.isPending) return
                 const invalid = validate()
                 if (invalid) return setErrors(invalid)
                 send.mutate(undefined, { onError: (er) => setErrors(er instanceof ApiError ? er.fieldErrors : {}) })
