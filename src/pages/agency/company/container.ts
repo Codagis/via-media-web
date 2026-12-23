@@ -1,6 +1,6 @@
 import { endpoints, qk } from '@/shared/api/endpoints'
 import type { WhiteLabel } from '@/shared/api/types'
-import { useMe } from '@/shared/auth/session'
+import { hasAnyRole, useMe } from '@/shared/auth/session'
 import { useAction } from '@/shared/ui/feedback'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -9,9 +9,11 @@ export const DEFAULT_LABEL: WhiteLabel = { logoUrl: null, primaryColor: '#0876f3
 
 /** Estado e ações de CompanyPage. */
 export function useCompanyPage() {
-  const { data: org } = useQuery({ queryKey: qk.myOrg, queryFn: endpoints.myOrg })
   const { data: me } = useMe()
-  return { org, me }
+  // Como na API: quem não é administrador da agência recebe 403.
+  const allowed = hasAnyRole(me, ['AGENCY_ADMIN'])
+  const { data: org } = useQuery({ queryKey: qk.myOrg, queryFn: endpoints.myOrg, enabled: allowed })
+  return { org, me, allowed }
 }
 
 /** Estado e ações de WhiteLabelCard. */

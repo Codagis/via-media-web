@@ -1,5 +1,8 @@
 import { API_MODE, ApiError, MAX_PAGE_SIZE, api, download, pagedPath } from './client'
 import type {
+  AccountDocument,
+  Company,
+  CompanyIbanRequest,
   AgencyInstaller,
   InstallerInput,
   InstallerInvite,
@@ -113,7 +116,6 @@ import type {
   VehiclePosition,
   Withdrawal,
   GpsPoint,
-  DocumentKind,
 } from './types'
 
 /** Dados do motorista de frota escritos pelo gestor. */
@@ -188,6 +190,7 @@ export const qk = {
   payoutCampaigns: ['payouts', 'campaigns'] as const,
   brandPayments: ['brand-payments'] as const,
   myOrg: ['my-org'] as const,
+  company: ['company'] as const,
   finance: ['finance'] as const,
   issues: ['payment-issues'] as const,
   /** Contador do menu: começa por `issues`, por isso refresca sempre que a lista é invalidada. */
@@ -271,8 +274,14 @@ export const endpoints = {
   exportMyData: () => download('/me/data-export'),
   /** Recusado (`422`, com o motivo) com campanhas em curso ou pagamentos pendentes. Depois do `204`, o token deixa de servir. */
   closeAccount: () => api.post<void>('/me/account-closure', { confirmed: true }),
+  /** Dados da própria empresa (T-01.05), com o IBAN validado e o último pedido. Só o responsável da conta. */
+  company: () => api.get<Company>('/organizations/current/company'),
+  updateCompany: (body: CompanyDataInput) => api.put<Company>('/organizations/current/company', body),
+  /** Só a frota: o IBAN novo fica por validar e, até lá, os pagamentos usam o validado. */
+  requestCompanyIban: (iban: string, proofFileId: string) => api.post<CompanyIbanRequest>('/organizations/current/iban-requests', { iban, proofFileId }),
+  /** O que a API ainda não tem (marca branca, padrões, repasses): por agora só na demonstração. */
   myOrg: () => api.get<Organization>('/me/organization'),
-  updateMyOrg: (body: { company?: CompanyDataInput; installDefaults?: InstallDefaults; whiteLabel?: WhiteLabel | null; payoutTracking?: boolean }) =>
+  updateMyOrg: (body: { installDefaults?: InstallDefaults; whiteLabel?: WhiteLabel | null; payoutTracking?: boolean }) =>
     api.put<Organization>('/me/organization', body),
   driverAccount: () => api.get<DriverAccount>('/me/driver-account'),
   /** Independente associado: o que cada frota lhe paga nas campanhas em que entrou por ela. */
@@ -290,7 +299,7 @@ export const endpoints = {
   signupIndependent: (body: IndependentSignupInput) => api.post<IndependentSignupResult>('/signup/independent', body),
   /** Independente, depois de entrar: liga o comprovativo bancário (já enviado com uploadFile) ao IBAN do cadastro. */
   sendIbanProof: (fileId: string) => api.post<void>('/organizations/current/iban-proof', { fileId }),
-  /** Independente, depois de entrar: Cartão de Cidadão ou certificado de matrícula, com a frente e o verso. */
+  /** Envia ou reenvia um documento; `409` enquanto o anterior do mesmo tipo está por validar. */
   submitDocument: (body: DocumentSubmission) => api.post<SubmittedDocument>('/documents', body),
   signupExample: (type: SignupType) => api.get<Omit<SignupInput, 'type' | 'directBrand' | 'password'>>(`/mock/signup-example${qs({ type })}`),
   myProfile: () => api.get<DriverProfile>('/me/profile'),
@@ -352,9 +361,7 @@ export const endpoints = {
   requestVehicle: (body: { brand: string; model: string; note: string }) => api.post<VehicleRequest>('/vehicle-requests', body),
   invitations: (fleetId: string) => api.get<Invitation[]>(`/fleets/${fleetId}/invitations`),
   invite: (fleetId: string, contact: string) => api.post<Invitation>(`/fleets/${fleetId}/invitations`, { contact }),
-  documents: (ownerId?: string) => api.get<PlatformDocument[]>(`/documents${qs({ ownerId })}`),
-  documentUploadUrl: (body: { ownerType: PlatformDocument['ownerType']; ownerId: string; kind: DocumentKind; fileName: string; backFileName?: string }) =>
-    api.post<{ documentId: string; uploadUrl: string; expiresAt: string }>('/documents/upload-url', body),
+  documents: (ownerId?: string) => api.get<AccountDocument[]>(`/documents${qs({ ownerId })}`),
   inventory: (district?: string, category?: string) => api.get<InventoryRow[]>(`/inventory${qs({ district, category })}`),
   inventoryKm: () => api.get<InventoryKmRow[]>('/inventory/km-average'),
 

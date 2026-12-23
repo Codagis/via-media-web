@@ -163,12 +163,12 @@ export default function DriverData() {
       {profile.data && <ProfileForm initial={profile.data} />}
       {!independent && <OwnCarCard />}
       {!independent && <ChangeRequestCard />}
-      {independent && <IbanCard compact />}
+      {independent && <IbanCard />}
       {independent && (
         <Card>
           <CardHeader title="Os meus documentos" subtitle="Conferidos pela Via Media" />
           <CardBody className="py-1">
-            <DocumentsPanel ownerType="USER" ownerId={me.id} kinds={['CARTAO_CIDADAO']} docs={docs.data ?? []} />
+            <DocumentsPanel ownerId={me.id} kinds={['CITIZEN_CARD']} docs={docs.data ?? []} />
           </CardBody>
         </Card>
       )}
@@ -179,7 +179,7 @@ export default function DriverData() {
             subtitle={`${vehicle.brand} ${vehicle.model} ${vehicle.year} · faz ${categoryNames(vehicle.categories)}`}
           />
           <CardBody className="py-1">
-            <DocumentsPanel ownerType="VEHICLE" ownerId={vehicle.id} kinds={['CERTIFICADO_MATRICULA']} docs={docs.data ?? []} />
+            <DocumentsPanel ownerId={vehicle.id} kinds={['VEHICLE_REGISTRATION']} docs={docs.data ?? []} />
           </CardBody>
         </Card>
       )}

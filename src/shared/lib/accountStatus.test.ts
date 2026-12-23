@@ -68,9 +68,12 @@ describe('faixa do estado da conta', () => {
   it('leva a pessoa para onde envia o que falta', () => {
     expect(sendPath(user('PENDING', 'INDEPENDENT_DRIVER'), [item('CITIZEN_CARD')])).toBe('/driver')
     expect(sendPath(user('PENDING', 'FLEET_MANAGER'), [item('MANAGER_ID')])).toBe('/fleet/company')
-    expect(sendPath(user('PENDING', 'AGENCY_USER'), [item('COMPANY_CERTIFICATE')])).toBe('/agency/company')
-    expect(sendPath(user('PENDING', 'FLEET_MANAGER'), [item('IBAN')])).toBeNull()
-    expect(sendPath(user('PENDING', 'ADVERTISER_USER'), [item('COMPANY_CERTIFICATE')])).toBeNull()
+    expect(sendPath(user('PENDING', 'AGENCY_ADMIN'), [item('COMPANY_CERTIFICATE')])).toBe('/agency/company')
+    expect(sendPath(user('PENDING', 'FLEET_MANAGER'), [item('IBAN')])).toBe('/fleet/company')
+    expect(sendPath(user('PENDING', 'FLEET_MANAGER'), [item('VEHICLE_REGISTRATION')])).toBeNull()
+    expect(sendPath(user('PENDING', 'ADVERTISER_USER'), [item('COMPANY_CERTIFICATE')])).toBe('/brand/company')
+    // A API só deixa o responsável da conta enviar os documentos.
+    expect(sendPath(user('PENDING', 'AGENCY_USER'), [item('COMPANY_CERTIFICATE')])).toBeNull()
   })
 })
 

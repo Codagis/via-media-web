@@ -6,7 +6,7 @@ const ACCOUNT_HOLDERS: Role[] = ['AGENCY_ADMIN', 'FLEET_MANAGER', 'INDEPENDENT_D
 /** Os passos de «Complete o seu registo» que o motorista independente envia na página inicial. */
 const REGISTRATION_CODES: AccountRequirementCode[] = ['IBAN_PROOF', 'CITIZEN_CARD', 'VEHICLE_REGISTRATION']
 
-/** Documentos da empresa: enviam-se na página «Empresa» da agência e da frota. */
+/** Documentos da empresa: enviam-se na página da empresa (agência, frota ou marca), só pelo responsável da conta. */
 const COMPANY_DOCS: AccountRequirementCode[] = ['COMPANY_CERTIFICATE', 'MANAGER_ID']
 
 /** Um item por coisa em falta: o certificado de matrícula repete-se por veículo. */
@@ -33,8 +33,10 @@ export const registrationSteps = (pending: AccountRequirement[]) => pending.filt
 /** Onde a pessoa envia o que falta, quando há uma página para isso. */
 export function sendPath(me: CurrentUser, pending: AccountRequirement[]): string | null {
   if (me.roles.includes('INDEPENDENT_DRIVER')) return '/driver'
+  // O IBAN só se pede à frota, na mesma página.
+  if (me.roles.includes('FLEET_MANAGER') && pending.some((r) => r.code === 'IBAN' || COMPANY_DOCS.includes(r.code))) return '/fleet/company'
   if (!pending.some((r) => COMPANY_DOCS.includes(r.code))) return null
-  if (me.roles.includes('FLEET_MANAGER')) return '/fleet/company'
-  if (me.roles.some((r) => r === 'AGENCY_ADMIN' || r === 'AGENCY_USER')) return '/agency/company'
+  if (me.roles.includes('AGENCY_ADMIN')) return '/agency/company'
+  if (me.roles.includes('ADVERTISER_USER')) return '/brand/company'
   return null
 }

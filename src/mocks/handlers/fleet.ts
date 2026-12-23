@@ -1,5 +1,6 @@
-import { http, HttpResponse } from 'msw'
 import type {
+  AccountDocument,
+  AccountDocumentKind,
   DocumentKind,
   DriverPayment,
   FleetRepasse,
@@ -26,9 +27,14 @@ import { Accepted, badRequest, conflict, find, forbidden, hasRole, isPlatform, r
 
 export const PLATE_RE = /^[A-Z0-9]{2}-[A-Z0-9]{2}-[A-Z0-9]{2}$/
 export const VEHICLE_DOCS: DocumentKind[] = ['CERTIFICADO_MATRICULA']
-/** Documentos com frente e verso, como nos formulários da Austera. */
-export const TWO_SIDED: DocumentKind[] = ['CERTIFICADO_MATRICULA', 'CARTAO_CIDADAO', 'ID_GERENTE']
-const COMPANY_DOCS: DocumentKind[] = ['CERTIDAO_PERMANENTE', 'ID_GERENTE']
+/** Os nomes da API para os documentos que a demonstração guarda. */
+export const STORED_KIND: Record<AccountDocumentKind, DocumentKind> = {
+  VEHICLE_REGISTRATION: 'CERTIFICADO_MATRICULA',
+  CITIZEN_CARD: 'CARTAO_CIDADAO',
+  COMPANY_CERTIFICATE: 'CERTIDAO_PERMANENTE',
+  MANAGER_ID: 'ID_GERENTE',
+}
+const apiKind = (kind: DocumentKind) => (Object.keys(STORED_KIND) as AccountDocumentKind[]).find((k) => STORED_KIND[k] === kind)!
 
 /** Modelo fora da lista, ano por indicar ou carro velho demais para todas as categorias do modelo (8 anos; 6 no Black). */
 function catalogProblem(brand: string, model: string, year: number): { field: 'model' | 'year'; message: string } | null {
@@ -172,13 +178,13 @@ function toManualReview(doc: PlatformDocument) {
 
 export function verifyDocument(docId: string) {
   const doc = getDb().documents.find((x) => x.id === docId)
-  if (doc && !('pendingUpload' in doc)) toManualReview(doc)
+  if (doc) toManualReview(doc)
 }
 
 /** Documentos que ficaram em "Enviado" ou "Em verificação" (da análise automática antiga) passam a revisão manual. */
 export function settleStaleChecks() {
   for (const doc of getDb().documents) {
-    if ((doc.status === 'UPLOADED' || doc.status === 'VERIFYING') && !('pendingUpload' in doc)) toManualReview(doc)
+    if (doc.status === 'UPLOADED' || doc.status === 'VERIFYING') toManualReview(doc)
   }
 }
 
@@ -685,71 +691,27 @@ export const fleetHandlers = [
     return inv
   }),
 
-  // --- documentos: URL pré-assinada → upload direto ao storage → verificação assíncrona -----------
-  route.get('/documents', ({ user, url }) => {
-    const d = getDb()
+  /** Os documentos da própria conta, do mais recente para o mais antigo, com o motivo só nos recusados. */
+  route.get('/documents', ({ user, url }): AccountDocument[] => {
+    requireRoles(user, 'AGENCY_ADMIN', 'FLEET_MANAGER', 'ADVERTISER_USER', 'INDEPENDENT_DRIVER')
+    const ownerType = url.searchParams.get('ownerType')
     const ownerId = url.searchParams.get('ownerId')
-    let docs = d.documents.filter((x) => !('pendingUpload' in x))
-    if (!isPlatform(user)) {
-      const vehicleIds = new Set(hasRole(user, 'FLEET_MANAGER', 'INDEPENDENT_DRIVER') ? visibleVehicles(user).map((v) => v.id) : [])
-      docs = docs.filter(
-        (x) =>
-          (x.ownerType === 'VEHICLE' && vehicleIds.has(x.ownerId)) ||
-          x.ownerId === user.id ||
-          (hasRole(user, 'FLEET_MANAGER', 'AGENCY_ADMIN') && x.orgId === user.orgId),
-      )
-    }
-    if (ownerId) docs = docs.filter((x) => x.ownerId === ownerId)
-    return [...docs].sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt))
-  }),
-
-  route.post('/documents/upload-url', ({ user, body }) => {
-    const d = getDb()
-    const { ownerType, ownerId, kind, fileName, backFileName } = body
-    let ownerLabel: string
-    if (ownerType === 'VEHICLE') {
-      if (hasRole(user, 'FLEET_DRIVER')) throw forbidden('Os documentos da viatura são enviados pela frota.')
-      const v = visibleVehicles(user).find((x) => x.id === ownerId)
-      if (!v) throw forbidden()
-      ownerLabel = v.plate
-      if (!VEHICLE_DOCS.includes(kind)) throw badRequest('Tipo de documento inválido para veículo.')
-    } else if (ownerType === 'ORGANIZATION') {
-      requireRoles(user, 'FLEET_MANAGER', 'AGENCY_ADMIN')
-      if (ownerId !== user.orgId) throw forbidden()
-      if (!COMPANY_DOCS.includes(kind)) throw badRequest('Tipo de documento inválido para a empresa.')
-      ownerLabel = find(d.orgs, ownerId, 'Empresa').name
-    } else {
-      const target = find(d.users, ownerId, 'Utilizador')
-      if (target.id !== user.id && !(hasRole(user, 'FLEET_MANAGER') && target.orgId === user.orgId)) throw forbidden()
-      if (target.roles.includes('FLEET_DRIVER')) throw badRequest('O motorista de frota não precisa de enviar documentos: quem responde é a frota.')
-      ownerLabel = target.name
-      if (kind !== 'CARTAO_CIDADAO') throw badRequest('Tipo de documento inválido para motorista.')
-    }
-    if (![fileName, ...(TWO_SIDED.includes(kind) ? [backFileName] : [])].every((f) => /\.(pdf|jpe?g|png|heic|heif)$/i.test(f ?? '')))
-      throw badRequest(TWO_SIDED.includes(kind) ? 'Anexe a frente e o verso (PDF, JPG, PNG ou HEIC).' : 'Formatos aceites: PDF, JPG, PNG ou HEIC.')
-    const id = newId()
-    d.documents.push({
-      id,
-      ownerType,
-      ownerId,
-      ownerLabel,
-      orgId:
-        ownerType === 'VEHICLE' ? d.vehicles.find((v) => v.id === ownerId)!.ownerOrgId : ownerType === 'ORGANIZATION' ? ownerId : find(d.users, ownerId).orgId,
-      kind,
-      fileName,
-      fileId: uploadIdFor(fileName),
-      ...(TWO_SIDED.includes(kind) ? { backFileName, backFileId: uploadIdFor(backFileName) } : {}),
-      status: 'UPLOADED',
-      check: null,
-      uploadedAt: nowIso(),
-      // Ainda sem ficheiro: só fica visível depois do PUT ao storage.
-      ...({ pendingUpload: true } as object),
-    } as PlatformDocument)
-    return {
-      documentId: id,
-      uploadUrl: `/mock-s3/documents/${id}?X-Amz-Expires=300&X-Amz-Signature=${id.slice(-12)}`,
-      expiresAt: new Date(nowMs() + 300_000).toISOString(),
-    }
+    return getDb()
+      .documents.filter((x) => x.orgId === user.orgId && (!ownerType || x.ownerType === ownerType) && (!ownerId || x.ownerId === ownerId))
+      .sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt))
+      .map((x) => ({
+        id: x.id,
+        kind: apiKind(x.kind),
+        ownerType: x.ownerType,
+        ownerId: x.ownerId,
+        status: x.status,
+        reviewNote: x.status === 'REJECTED' ? (x.reviewNote ?? null) : null,
+        frontFileId: x.fileId ?? x.id,
+        frontFileName: x.fileName,
+        backFileId: x.backFileName ? (x.backFileId ?? x.id) : null,
+        backFileName: x.backFileName ?? null,
+        submittedAt: x.uploadedAt,
+      }))
   }),
 
   // --- inventário potencial: só agregados, nunca matrículas -----------------------------------------
@@ -788,19 +750,6 @@ export const fleetHandlers = [
       map.set(key, row)
     }
     return [...map.values()]
-  }),
-]
-
-/** Storage simulado (S3/MinIO): o ficheiro vai direto para cá, sem passar pela API, e dispara DocumentUploaded. */
-export const storageHandlers = [
-  http.put('/mock-s3/documents/:id', ({ params }) => {
-    const doc = getDb().documents.find((x) => x.id === params.id) as (PlatformDocument & { pendingUpload?: boolean }) | undefined
-    if (!doc) return new HttpResponse(null, { status: 403 })
-    delete doc.pendingUpload
-    doc.uploadedAt = nowIso()
-    persist()
-    verifyDocument(doc.id)
-    return new HttpResponse(null, { status: 200, headers: { ETag: `"${doc.id.slice(-8)}"` } })
   }),
 ]
 

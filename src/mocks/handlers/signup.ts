@@ -1,12 +1,13 @@
 import type {
+  AccountDocumentKind,
   AccountInvite,
   AccountInviteInput,
   AgencyInstaller,
   CompanySignupInput,
   CompanySignupResult,
-  DocumentSubmission,
   DriverProfile,
   IndependentSignupResult,
+  PlatformDocument,
   InstallerInvite,
   InstallerRegistration,
   SubmittedDocument,
@@ -23,7 +24,7 @@ import { DEFAULT_INSTALL_DEFAULTS, ROLE } from '@/shared/lib/format'
 import { audit, getDb, newId, notify, nowIso, nowMs, platformUsers, setSession } from '../db'
 import { accountInviteErrors, COMPANY_KIND, nifKey, type TakenAccounts } from '../domain/accounts'
 import { isValidIban, isValidNif, makeNif, makePtIban } from '../domain/fiscal'
-import { addVehicle, BODY_TYPES, catalogBrands, checkVehicle, verifyDocument } from './fleet'
+import { addVehicle, BODY_TYPES, catalogBrands, checkVehicle, STORED_KIND, verifyDocument } from './fleet'
 import { checkProfile, toCurrentUser } from './identity'
 import { badRequest, conflict, find, Problem, requireRoles, route } from './http'
 import { agencyPlan, planHas } from '../domain/plans'
@@ -723,45 +724,51 @@ export const signupHandlers = [
     return null
   }),
 
-  /** Independente, depois de entrar: Cartão de Cidadão ou certificado de matrícula, com a frente e o verso. */
+  /** Documentos da conta: os da empresa, o Cartão de Cidadão do independente e o certificado de matrícula. */
   route.post('/documents', ({ user, body }): SubmittedDocument => {
-    requireRoles(user, 'INDEPENDENT_DRIVER', 'FLEET_MANAGER')
-    const b = body as Partial<DocumentSubmission> & { vehicleId?: string }
+    requireRoles(user, 'INDEPENDENT_DRIVER', 'FLEET_MANAGER', 'AGENCY_ADMIN', 'ADVERTISER_USER')
+    const b = body as { kind?: AccountDocumentKind; vehicleId?: string; frontFileId?: string; backFileId?: string }
     const errors: Record<string, string> = {}
     if (!b.kind) errors.kind = 'Indique o tipo de documento.'
     if (!b.frontFileId) errors.frontFileId = 'Envie a frente do documento.'
-    if (!b.backFileId) errors.backFileId = 'Envie o verso do documento.'
     if (Object.keys(errors).length) throw badRequest('Verifique os dados assinalados.', errors)
-    if (b.frontFileId === b.backFileId)
-      throw new Problem(422, 'Regra de negócio não cumprida', 'Verifique os dados assinalados.', 'domain_rule_violation', {
-        backFileId: 'A frente e o verso têm de ser ficheiros diferentes.',
-      })
+    const refuse = (fields: Record<string, string>) =>
+      new Problem(422, 'Regra de negócio não cumprida', 'Verifique os dados assinalados.', 'domain_rule_violation', fields)
     const d = getDb()
-    const citizen = b.kind === 'CITIZEN_CARD'
-    if (citizen && !user.roles.includes('INDEPENDENT_DRIVER'))
-      throw new Problem(422, 'Regra de negócio não cumprida', 'Verifique os dados assinalados.', 'domain_rule_violation', {
-        kind: 'O Cartão de Cidadão é enviado pelo próprio motorista independente.',
-      })
-    const vehicle = citizen ? null : d.vehicles.find((x) => x.id === b.vehicleId && x.ownerOrgId === user.orgId)
-    if (!citizen && !vehicle) throw new Problem(404, 'Não encontrado', 'Veículo não encontrado.', 'not_found')
+    const kind = b.kind!
+    const independent = user.roles.includes('INDEPENDENT_DRIVER')
+    if (kind === 'CITIZEN_CARD' && !independent) throw refuse({ kind: 'O Cartão de Cidadão é enviado pelo próprio motorista independente.' })
+    const company = kind === 'COMPANY_CERTIFICATE' || kind === 'MANAGER_ID'
+    if (company && independent) throw refuse({ kind: 'Este documento não é enviado por aqui.' })
+    if (kind === 'VEHICLE_REGISTRATION' && !b.vehicleId) throw refuse({ vehicleId: 'Indique o veículo do certificado de matrícula.' })
+    const vehicle = d.vehicles.find((x) => x.id === b.vehicleId && x.ownerOrgId === user.orgId)
+    if (kind === 'VEHICLE_REGISTRATION' && !vehicle) throw new Problem(404, 'Não encontrado', 'Veículo não encontrado.', 'not_found')
+    if (!company && !b.backFileId) throw refuse({ backFileId: 'Envie o verso do documento.' })
+    if (b.frontFileId === b.backFileId) throw refuse({ backFileId: 'A frente e o verso têm de ser ficheiros diferentes.' })
+    const owner: { type: PlatformDocument['ownerType']; id: string; label: string } = company
+      ? { type: 'ORGANIZATION', id: user.orgId, label: d.orgs.find((x) => x.id === user.orgId)!.name }
+      : kind === 'CITIZEN_CARD'
+        ? { type: 'USER', id: user.id, label: user.name }
+        : { type: 'VEHICLE', id: vehicle!.id, label: vehicle!.plate }
+    if (d.documents.some((x) => x.ownerId === owner.id && x.kind === STORED_KIND[kind] && x.status !== 'APPROVED' && x.status !== 'REJECTED'))
+      throw conflict('Já enviou este documento e está à espera de validação.')
     const id = newId()
     d.documents.push({
       id,
-      ownerType: citizen ? 'USER' : 'VEHICLE',
-      ownerId: citizen ? user.id : vehicle!.id,
-      ownerLabel: citizen ? user.name : vehicle!.plate,
+      ownerType: owner.type,
+      ownerId: owner.id,
+      ownerLabel: owner.label,
       orgId: user.orgId,
-      kind: citizen ? 'CARTAO_CIDADAO' : 'CERTIFICADO_MATRICULA',
+      kind: STORED_KIND[kind],
       fileName: uploadNameFor(b.frontFileId!) ?? 'frente.jpg',
-      backFileName: uploadNameFor(b.backFileId!) ?? 'verso.jpg',
       fileId: b.frontFileId!,
-      backFileId: b.backFileId!,
+      ...(b.backFileId ? { backFileName: uploadNameFor(b.backFileId) ?? 'verso.jpg', backFileId: b.backFileId } : {}),
       status: 'UPLOADED',
       check: null,
       uploadedAt: nowIso(),
     })
     verifyDocument(id)
-    audit(user.name, 'document.submit', `document/${id}`, null, { kind: b.kind })
-    return { id, kind: b.kind!, ownerType: citizen ? 'USER' : 'VEHICLE', ownerId: citizen ? user.id : vehicle!.id, status: 'UPLOADED' }
+    audit(user.name, 'document.submit', `document/${id}`, null, { kind })
+    return { id, kind, ownerType: owner.type, ownerId: owner.id, status: 'UPLOADED' }
   }),
 ]

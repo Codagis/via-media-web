@@ -1,4 +1,5 @@
 import type {
+  AccountDocumentKind,
   PlanFeature,
   AccountInviteKind,
   ApplicationType,
@@ -119,6 +120,14 @@ export const DOC_KIND: Record<DocumentKind, string> = {
   CARTAO_CIDADAO: 'Cartão de cidadão',
   CERTIDAO_PERMANENTE: 'Certidão permanente',
   ID_GERENTE: 'Identificação do gerente',
+}
+
+/** Os mesmos documentos com os nomes que a API lhes dá (`GET /documents`). */
+export const ACCOUNT_DOC_KIND: Record<AccountDocumentKind, string> = {
+  VEHICLE_REGISTRATION: DOC_KIND.CERTIFICADO_MATRICULA,
+  CITIZEN_CARD: DOC_KIND.CARTAO_CIDADAO,
+  COMPANY_CERTIFICATE: DOC_KIND.CERTIDAO_PERMANENTE,
+  MANAGER_ID: DOC_KIND.ID_GERENTE,
 }
 
 export const ACCOUNT_APPROVAL: Record<AccountApproval, [string, Tone]> = {

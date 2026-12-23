@@ -1,5 +1,4 @@
-import { CompanyDataCard, CompanyDocumentsCard } from '@/components/common/company'
-import { IbanCard } from '@/components/common/payments'
+import { CompanyDataCard, CompanyDocumentsCard, CompanyIbanCard } from '@/components/common/company'
 import { Card, CardBody, CardHeader, Checkbox, PageHeader } from '@/shared/ui/kit'
 import { HandCoins } from 'lucide-react'
 import { usePayoutTrackingCard } from './container'
@@ -15,7 +14,7 @@ export default function CompanyPage() {
       <div className="grid gap-5 lg:grid-cols-2">
         <CompanyDataCard />
         <div className="space-y-5">
-          <IbanCard />
+          <CompanyIbanCard />
           <PayoutTrackingCard />
           <CompanyDocumentsCard />
         </div>
