@@ -153,15 +153,32 @@ export interface ClientInput {
   postalCode: string
   district: string
   municipality: string
-  iban: string
   managerName: string
   managerPhone: string
-  logoUrl: string | null
 }
 
-export interface Client extends Organization {
+/** Marca cliente da agência, como a API a devolve (AgencyClientDto). */
+export interface Client {
+  id: string
+  name: string
+  nif: string
+  email: string
+  address: string | null
+  postalCode: string | null
+  district: string | null
+  municipality: string | null
+  managerName: string | null
+  managerEmail: string | null
+  managerPhone: string | null
+  approval: AccountApproval
+  /** O motivo, só quando a marca foi recusada. */
+  approvalNote: string | null
   campaigns: number
+  createdAt: string
 }
+
+/** Pesquisa (nome, NIF ou e-mail), estado da validação e página da lista de clientes. */
+export type ClientQuery = { q?: string; approval?: AccountApproval; page?: number; size?: number }
 
 /** Dados que o motorista escreve no cadastro e pode corrigir na área "Dados" da app. */
 export interface DriverProfile {
