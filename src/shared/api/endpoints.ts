@@ -1,5 +1,9 @@
-import { API_MODE, MAX_PAGE_SIZE, api, download, pagedPath } from './client'
+import { API_MODE, ApiError, MAX_PAGE_SIZE, api, download, pagedPath } from './client'
 import type {
+  AgencyInstaller,
+  InstallerInput,
+  InstallerInvite,
+  InstallerRegistration,
   UploadSlot,
   UploadedFile,
   MyPlan,
@@ -402,10 +406,17 @@ export const endpoints = {
   /** Uma das partes (ou a Via Media, com nota obrigatória) dá o problema por resolvido; os outros são avisados. */
   resolvePaymentIssue: (kind: string, id: string, note?: string) => api.post<PaymentIssueDetail>(`/payment-issues/${kind}/${id}/resolve`, { note }),
   campaignPhotos: (id: string, plate: string) => api.get<Photo[]>(`/campaigns/${id}/photos${qs({ plate })}`),
-  installers: () => api.get<{ linked: (Organization & { users: string[] })[]; invites: AccountInvite[] }>('/agency/installers'),
-  lookupInstaller: (nif: string) => api.get<{ id: string; name: string; linked: boolean } | null>(`/agency/installers/lookup${qs({ nif })}`),
-  addInstaller: (body: { nif: string; companyName: string; name: string; email: string; phone: string }) =>
-    api.post<{ linked: string | null; invite: AccountInvite | null }>('/agency/installers', body),
+  /** Os instaladores ligados à agência e os convites por aceitar (a API não pagina nem filtra esta lista). */
+  installers: () => api.get<{ linked: AgencyInstaller[]; invites: InstallerInvite[] }>('/agency/installers'),
+  /** O instalador com este NIF, ou `null` se ainda não tem conta (a API responde 404). */
+  lookupInstaller: (nif: string) =>
+    api.get<{ id: string; name: string; linked: boolean }>(`/agency/installers/lookup${qs({ nif })}`).catch((e: unknown) => {
+      if (e instanceof ApiError && e.status === 404) return null
+      throw e
+    }),
+  addInstaller: (body: InstallerInput) => api.post<InstallerRegistration>('/agency/installers', body),
+  /** Remove só a ligação à agência: a conta do instalador e as outras ligações ficam. */
+  removeInstaller: (id: string) => api.del<void>(`/agency/installers/${id}`),
   dashboard: (id: string) => api.get<CampaignDashboard>(`/campaigns/${id}/dashboard`),
   positions: (id: string) => api.get<VehiclePosition[]>(`/campaigns/${id}/positions`),
   report: (id: string) => api.get<CampaignReport>(`/campaigns/${id}/report`),
