@@ -75,6 +75,7 @@ import type {
   Campaign,
   CampaignSummary,
   CampaignDashboard,
+  CampaignDetail,
   CampaignInput,
   CampaignReport,
   CampaignVehicle,
@@ -371,9 +372,11 @@ export const endpoints = {
   /** A lista da agência (T-02.01): a API devolve uma página, da mais recente para a mais antiga; pede a maior (100). */
   agencyCampaigns: (query: { page?: number; size?: number } = {}) => api.page<CampaignSummary>('/campaigns', { size: MAX_PAGE_SIZE, ...query }),
   campaign: (id: string) => api.get<Campaign>(`/campaigns/${id}`),
-  createCampaign: (body: CampaignInput) => api.post<Campaign>('/campaigns', body),
-  updateCampaign: (id: string, body: CampaignInput & { version: number }) => api.put<Campaign>(`/campaigns/${id}`, body),
-  publishCampaign: (id: string) => api.post<Campaign>(`/campaigns/${id}/publish`),
+  /** A campanha da própria empresa de publicidade, para o formulário (T-02.02). */
+  agencyCampaign: (id: string) => api.get<CampaignDetail>(`/campaigns/${id}`),
+  createCampaign: (body: CampaignInput) => api.post<CampaignDetail>('/campaigns', body),
+  updateCampaign: (id: string, body: CampaignInput & { version: number }) => api.put<CampaignDetail>(`/campaigns/${id}`, body),
+  publishCampaign: (id: string) => api.post<CampaignDetail>(`/campaigns/${id}/publish`),
   cancelCampaign: (id: string) => api.post<Campaign>(`/campaigns/${id}/cancel`),
   agencyOverview: () => api.get<AgencyOverview>('/agency/overview'),
   agencyPayments: () => api.get<AgencyPayments>('/agency/payments'),

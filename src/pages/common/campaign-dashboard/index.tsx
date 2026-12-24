@@ -17,6 +17,7 @@ import {
   num,
   RECEIVABLE_STATUS,
   shortDate,
+  zoneLabel,
 } from '@/shared/lib/format'
 import { MapView } from '@/shared/map/MapView'
 import { BarList, ColumnChart } from '@/shared/ui/charts'
@@ -63,7 +64,7 @@ export default function CampaignDashboardPage({ brand = false }: { brand?: boole
             <BrandLogo src={c.logoUrl} name={c.advertiserName} color={c.brandColor} /> {campaignName(c)} <StatusBadge map={CAMPAIGN_STATUS} value={c.status} />
           </span>
         }
-        subtitle={`${date(c.startsOn)} → ${date(c.endsOn)} · ${c.targetZone}`}
+        subtitle={`${date(c.startsOn)} → ${date(c.endsOn)} · ${c.zones.map(zoneLabel).join(', ')}`}
         actions={
           <>
             {!brand && ['OPEN', 'FILLED'].includes(c.status) && (

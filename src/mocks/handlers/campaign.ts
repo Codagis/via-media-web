@@ -22,10 +22,10 @@ import {
   DAMAGE_POLICY,
   DEFAULT_INSTALL_DEFAULTS,
   monthlyAmount,
-  NATIONAL_ZONE,
   paymentPlanText,
   zoneLabel,
 } from '@/shared/lib/format'
+import { getStoredFile } from '@/shared/lib/fileStore'
 import { isEmail, isPostalCode, isValidNif, phoneProblem } from '@/shared/lib/fields'
 import { audit, emit, getDb, newId, notify, notifyCampaignOwners, nowIso, nowMs, org, platformUsers, toCampaignVehicle, usersOfOrg, type CvRow } from '../db'
 import { canonicalJson, sha256Hex } from '../domain/audit'
@@ -222,51 +222,85 @@ export function cvFor(user: User, id: string): CvRow {
   return cv
 }
 
+/** As regras da API: o que falta ou está mal escrito dá 400; as regras de negócio dão 422, todas de uma vez. */
 function validateCampaign(body: Partial<CampaignInput>, agency: Organization) {
-  const errors: Record<string, string> = {}
-  if (!body.title?.trim()) errors.title = 'Obrigatório.'
-  if (!agency.directBrand && !getDb().orgs.some((o) => o.id === body.advertiserOrgId && o.agencyOrgId === agency.id))
-    errors.advertiserOrgId = 'Escolha a marca entre os seus clientes.'
-  if (!body.categories?.length) errors.categories = 'Escolha pelo menos uma categoria.'
-  // Sem a função de categorias no plano, as campanhas são só Standard.
-  else if (!planHas(agencyPlan(getDb(), agency.id), 'CATEGORIES') && body.categories.some((k) => k !== 'STANDARD'))
-    errors.categories = 'O seu plano só inclui a categoria Standard. Mude de plano para escolher outras.'
-  if (!body.applicationTypes?.length) errors.applicationTypes = 'Escolha pelo menos um local.'
-  if (body.applicationTypes?.includes('INTERIOR') && !body.interiorItems?.length) errors.interiorItems = 'Escolha o que vai no interior do veículo.'
-  if (body.audience && !['ALL', 'FLEETS', 'INDEPENDENTS'].includes(body.audience)) errors.audience = 'Escolha quem pode participar.'
-  if (!body.zones?.length) errors.zones = 'Indique pelo menos um local.'
-  else if (body.zones.some((z) => !Number.isInteger(z.vehicles) || z.vehicles < 1)) errors.zones = 'Indique quantos carros quer em cada local.'
-  if (!body.startsOn || !body.endsOn || Date.parse(body.endsOn) <= Date.parse(body.startsOn)) errors.endsOn = 'O fim tem de ser depois do início.'
-  if (body.startsOn && Date.parse(body.startsOn) < nowMs() - 86_400_000) errors.startsOn = 'A campanha não pode começar no passado.'
-  if (!(Number(body.monthlyAmount) > 0)) errors.monthlyAmount = 'Indique o valor por mês em cada carro.'
-  const plan = body.paymentPlan
-  if (!plan || (plan.kind === 'SINGLE' ? !plan.date : !(Number.isInteger(plan.day) && plan.day >= 1 && plan.day <= 31)))
-    errors.paymentPlan = plan?.kind === 'MONTHLY' ? 'Escolha um dia entre 1 e 31.' : 'Indique a data do pagamento.'
-  if (!body.installation?.date || !body.installation.location) errors.installation = 'Data e local de instalação obrigatórios.'
-  else if (body.startsOn && Date.parse(body.installation.date) > Date.parse(body.startsOn)) errors.installation = 'A instalação tem de ser até ao início.'
-  if (body.removal) {
-    if (!body.removal.date || !body.removal.location) errors.removal = 'Indique a data e o local da remoção, ou deixe a remoção por agendar.'
-    else if (body.endsOn && Date.parse(body.removal.date) < Date.parse(body.endsOn)) errors.removal = 'A remoção é depois do fim.'
+  const missing: Record<string, string> = {}
+  if (!body.title?.trim()) missing.title = 'Indique o título da campanha.'
+  if (!body.categories?.length) missing.categories = 'Escolha pelo menos uma categoria.'
+  if (!body.applicationTypes?.length) missing.applicationTypes = 'Escolha pelo menos um local de aplicação.'
+  if (!body.zones?.length) missing.zones = 'Indique pelo menos uma zona.'
+  else if (body.zones.some((z) => !Number.isInteger(z.vehicles) || z.vehicles < 1)) missing.zones = 'Indique quantos carros quer em cada zona.'
+  if (!body.startsOn) missing.startsOn = 'Indique a data de início.'
+  if (!body.endsOn) missing.endsOn = 'Indique a data de fim.'
+  if (!(Number(body.monthlyAmount) > 0)) missing.monthlyAmount = 'Indique o valor por mês em cada carro.'
+  if (!body.paymentPlan?.kind) missing.paymentPlan = 'Indique o plano de pagamento.'
+  for (const k of ['installation', 'removal'] as const) {
+    const at = body[k]
+    if (!at && k === 'installation') missing.installation = 'Indique a data, a hora e o local da instalação.'
+    if (at && !at.date) missing[`${k}.date`] = 'Indique a data.'
+    if (at && !at.time) missing[`${k}.time`] = 'Indique a hora.'
+    if (at && !at.location?.trim()) missing[`${k}.location`] = 'Indique a morada.'
   }
-  if (Object.keys(errors).length) throw badRequest('Verifique os dados da campanha.', errors)
+  if (Object.keys(missing).length) throw new Problem(400, 'Pedido inválido', 'Verifique os dados assinalados.', 'invalid_request', missing)
+
+  const rules: Record<string, string> = {}
+  const today = nowIso().slice(0, 10)
+  const { startsOn, endsOn, installation, removal, zones, paymentPlan } = body as CampaignInput
+  if (!agency.directBrand && !getDb().orgs.some((o) => o.id === body.advertiserOrgId && o.agencyOrgId === agency.id))
+    rules.advertiserOrgId = 'Escolha a marca entre os seus clientes.'
+  if (startsOn < today) rules.startsOn = 'A campanha não pode começar no passado.'
+  if (endsOn <= startsOn) rules.endsOn = 'O fim tem de ser depois do início.'
+  if (installation.date > startsOn) rules.installation = 'A instalação tem de ser até ao início da campanha.'
+  else if (installation.date < today) rules.installation = 'A instalação não pode ser no passado.'
+  if (removal && removal.date < endsOn) rules.removal = 'A remoção tem de ser no fim da campanha ou depois.'
+  else if (body.removalByInstaller && !removal) rules.removal = 'A remoção pelo instalador precisa de data, hora e morada.'
+  if (paymentPlan.kind === 'SINGLE' && !paymentPlan.date) rules.paymentPlan = 'Indique a data do pagamento.'
+  if (paymentPlan.kind === 'MONTHLY' && !(Number.isInteger(paymentPlan.day) && paymentPlan.day >= 1 && paymentPlan.day <= 31))
+    rules.paymentPlan = 'Escolha um dia entre 1 e 31.'
+  // Sem a função de categorias no plano, as campanhas são só Standard.
+  if (!planHas(agencyPlan(getDb(), agency.id), 'CATEGORIES') && body.categories!.some((k) => k !== 'STANDARD'))
+    rules.categories = 'O seu plano só inclui a categoria Standard. Mude de plano para escolher outras.'
+  if (body.applicationTypes!.includes('FULL_WRAP')) rules.applicationTypes = 'O revestimento integral só existe em campanhas antigas.'
+  if (body.applicationTypes!.includes('INTERIOR') && !body.interiorItems?.length) rules.interiorItems = 'Indique o que vai no interior do veículo.'
+  if (new Set(zones.map((z) => `${z.scope}|${z.district}|${z.municipality}`)).size !== zones.length)
+    rules.zones = 'Há zonas repetidas: junte os carros na mesma zona.'
+  else if (zones.some((z) => !!z.district !== (z.scope !== 'NATIONAL') || !!z.municipality !== (z.scope === 'MUNICIPALITY')))
+    rules.zones = 'Cada zona precisa do distrito e do concelho certos para o âmbito escolhido.'
+  if (Object.keys(rules).length) throw new Problem(422, 'Regra de negócio não cumprida', 'Verifique os dados assinalados.', 'domain_rule_violation', rules)
+}
+
+const campaignRule = (detail: string) => new Problem(422, 'Regra de negócio não cumprida', detail, 'domain_rule_violation')
+
+/** O logótipo enviado fica neste navegador; a campanha guarda-o já como imagem, para aparecer em todos os perfis. */
+async function logoOf(fileId: string | null | undefined, current?: Campaign) {
+  if (!fileId) return null
+  if (current?.logoFileId === fileId) return current.logoUrl
+  const file = await getStoredFile(fileId)
+  if (!file) throw new Problem(404, 'Não encontrado', 'Ficheiro não encontrado.', 'not_found')
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(file.blob)
+  })
 }
 
 /** A marca vem da lista de clientes (ou é a própria empresa, numa marca com contrato direto); o total de carros, dos locais. */
-function fromInput(body: CampaignInput, agency: Organization) {
+async function fromInput(body: CampaignInput, agency: Organization, current?: Campaign) {
   const advertiser = agency.directBrand ? agency : find(getDb().orgs, body.advertiserOrgId!, 'Marca')
   return {
     advertiserOrgId: agency.directBrand ? null : advertiser.id,
     advertiserName: advertiser.name,
-    logoUrl: body.logoUrl ?? (agency.directBrand ? (agency.whiteLabel?.logoUrl ?? null) : (advertiser.logoUrl ?? null)),
-    districts: [...new Set(body.zones.map((z) => z.district).filter((d) => d !== NATIONAL_ZONE))],
+    logoUrl: (await logoOf(body.logoFileId, current)) ?? (agency.directBrand ? (agency.whiteLabel?.logoUrl ?? null) : (advertiser.logoUrl ?? null)),
+    districts: [...new Set(body.zones.flatMap((z) => z.district ?? []))],
     vehiclesRequired: body.zones.reduce((s, z) => s + z.vehicles, 0),
     targetZone: body.zones.map(zoneLabel).join(', '),
   }
 }
 
 /**
- * Prazo de reclamação, política de danos e liberação automática vêm dos padrões da empresa. A remoção é escolhida
- * em cada campanha (a caixa começa como nos padrões), e quem paga os participantes vem do pacote de serviços.
+ * Condições da remoção, prazo de reclamação e política de danos vêm dos padrões da empresa. A remoção é escolhida em
+ * cada campanha (a caixa começa como nos padrões), e quem paga os participantes vem do pacote de serviços.
  */
 function companyDefaults(orgId: string, removal: Campaign['removal']) {
   const o = org(orgId)
@@ -510,14 +544,15 @@ export const campaignHandlers = [
 
   route.get('/campaigns/:id', ({ user, params }) => forViewer(user, campaignFor(user, params.id))),
 
-  route.post('/campaigns', ({ user, body }) => {
+  route.post('/campaigns', async ({ user, body }) => {
     requireRoles(user, 'AGENCY_ADMIN', 'AGENCY_USER')
     const agency = org(user.orgId)
     validateCampaign(body, agency)
-    const fields = fromInput(body, agency)
+    const fields = await fromInput(body, agency)
     const q = quoteFor({ ...body, ...fields }, user.orgId)
     const c: Campaign = {
       ...(body as CampaignInput),
+      conditions: body.conditions ?? '',
       ...fields,
       id: newId(),
       agencyOrgId: user.orgId,
@@ -542,16 +577,17 @@ export const campaignHandlers = [
     return c
   }),
 
-  route.put('/campaigns/:id', ({ user, params, body }) => {
+  route.put('/campaigns/:id', async ({ user, params, body }) => {
     requireRoles(user, 'AGENCY_ADMIN', 'AGENCY_USER')
     const c = campaignFor(user, params.id)
-    if (c.status !== 'DRAFT') throw conflict('Só rascunhos podem ser editados: os termos publicados estão congelados.', 'CAMPAIGN_FROZEN')
-    if (body.version !== c.version) throw conflict('A campanha foi alterada por outra pessoa. Recarregue para ver a versão atual.', 'VERSION_CONFLICT')
+    if (c.status !== 'DRAFT') throw campaignRule('Depois de publicada, a campanha não pode ser alterada: cancele-a e crie outra.')
+    if (body.version !== c.version) throw conflict('A campanha foi alterada por outra pessoa. Recarregue para ver a versão atual.', 'conflict')
     const agency = org(user.orgId)
     validateCampaign(body, agency)
     const before = { ...c }
-    const fields = fromInput(body, agency)
+    const fields = await fromInput(body, agency, c)
     Object.assign(c, body, fields, {
+      conditions: body.conditions ?? '',
       quote: quoteFor({ ...body, ...fields }, c.agencyOrgId),
       ...companyDefaults(c.agencyOrgId, body.removal ?? null),
       version: c.version + 1,
@@ -564,10 +600,13 @@ export const campaignHandlers = [
 
   route.post('/campaigns/:id/publish', async ({ user, params }) => {
     requireRoles(user, 'AGENCY_ADMIN', 'AGENCY_USER')
-    requireApproved(user)
     const d = getDb()
     const c = campaignFor(user, params.id)
-    if (c.status !== 'DRAFT') throw conflict('A campanha já foi publicada.')
+    if (c.status !== 'DRAFT') throw campaignRule('A campanha já foi publicada.')
+    if (org(user.orgId).approval !== 'APPROVED') throw campaignRule('Só contas validadas pela Via Media podem publicar campanhas.')
+    if (c.startsOn < nowIso().slice(0, 10)) throw campaignRule('A data de início já passou: altere as datas antes de publicar.')
+    if (!planHas(agencyPlan(d, c.agencyOrgId), 'CATEGORIES') && c.categories.some((k) => k !== 'STANDARD'))
+      throw campaignRule('O seu plano só inclui a categoria Standard: altere as categorias antes de publicar.')
     // Quem paga aos participantes segue o plano em vigor ao publicar (o plano pode ter mudado desde o rascunho).
     c.paymentBy = org(c.agencyOrgId).servicePackage === 'PLATFORM_ONLY' ? 'AGENCY' : 'VIA_MEDIA'
     const terms = {

@@ -10,7 +10,7 @@ import { applyPlan, DEFAULT_PLANS, planChargesFor, planHas } from './plans'
 import { DomainError, reserveVehicles, vehicleIneligibility, zoneOf } from './reservation'
 import { toCsv, toSepaXml } from './sepa'
 import { CAMPAIGN_VEHICLE, canTransition, IllegalTransitionError, PAYOUT, transition } from './stateMachine'
-import { acceptsParticipants, audienceAllows, monthlyAmount, NATIONAL_ZONE } from '@/shared/lib/format'
+import { acceptsParticipants, audienceAllows, monthlyAmount } from '@/shared/lib/format'
 import { categoriesFor } from '@/shared/lib/vehicleCatalog'
 import { isPlate, isPostalCode, maskIban, maskPlate, maskPostalCode, nifProblem, phoneProblem } from '@/shared/lib/fields'
 import { getDb, setDb, type CvRow, type Db } from '../db'
@@ -31,10 +31,10 @@ const campaign = (over: Partial<Campaign> = {}): Campaign => ({
   vehiclesConfirmed: 0,
   categories: ['STANDARD'],
   districts: ['Lisboa'],
-  zones: [{ district: 'Lisboa', municipality: null, vehicles: 3 }],
+  zones: [{ scope: 'DISTRICT', district: 'Lisboa', municipality: null, vehicles: 3 }],
   targetZone: 'Lisboa',
-  applicationTypes: ['PORTAS_DIANTEIRAS', 'PORTAS_TRASEIRAS'],
-  vinylSize: 'M',
+  applicationTypes: ['FRONT_DOORS', 'REAR_DOORS'],
+  vinylSize: 'MEDIUM',
   minDailyKm: null,
   installation: { date: '2026-10-31', time: '09:00', location: 'Loures' },
   removal: { date: '2026-12-01', time: '09:00', location: 'Loures' },
@@ -99,8 +99,8 @@ describe('PricingEngine', () => {
       districts: ['Lisboa'],
       startsOn: '2026-01-01',
       endsOn: '2026-01-30',
-      applicationTypes: ['PORTAS_DIANTEIRAS', 'PORTAS_TRASEIRAS'],
-      vinylSize: 'M',
+      applicationTypes: ['FRONT_DOORS', 'REAR_DOORS'],
+      vinylSize: 'MEDIUM',
       vehiclesRequired: 10,
     })
     // 110 × 1,15 × 1 × 1 × 1 mês = 126,5 → arredonda a múltiplos de 5
@@ -117,8 +117,8 @@ describe('PricingEngine', () => {
         districts: ['Porto'],
         startsOn: '2026-01-01',
         endsOn: '2026-06-29',
-        applicationTypes: ['INTEGRAL'],
-        vinylSize: 'L',
+        applicationTypes: ['FULL_WRAP'],
+        vinylSize: 'LARGE',
         vehiclesRequired: 1,
       },
       DEFAULT_PRICING_RULES,
@@ -137,8 +137,8 @@ describe('PricingEngine', () => {
       districts: ['Lisboa'],
       startsOn: '2026-01-01',
       endsOn: '2026-03-31',
-      applicationTypes: ['PORTAS_DIANTEIRAS', 'PORTAS_TRASEIRAS'],
-      vinylSize: 'M',
+      applicationTypes: ['FRONT_DOORS', 'REAR_DOORS'],
+      vinylSize: 'MEDIUM',
       vehiclesRequired: 2,
     })
     expect(q.monthlyAmount).toBe(70)
@@ -260,10 +260,10 @@ describe('Reserva sem overbooking', () => {
   })
 
   it('a zona da campanha pode ser um distrito inteiro ou um concelho', () => {
-    const concelho = campaign({ zones: [{ district: 'Lisboa', municipality: 'Sintra', vehicles: 3 }] })
+    const concelho = campaign({ zones: [{ scope: 'MUNICIPALITY', district: 'Lisboa', municipality: 'Sintra', vehicles: 3 }] })
     expect(vehicleIneligibility(vehicle('1', { district: 'Lisboa', municipality: 'Sintra' }), concelho, [concelho], [])).toBeNull()
     expect(vehicleIneligibility(vehicle('1', { district: 'Lisboa', municipality: 'Oeiras' }), concelho, [concelho], [])).toBe('fora da zona da campanha')
-    const distrito = campaign({ zones: [{ district: 'Lisboa', municipality: null, vehicles: 3 }] })
+    const distrito = campaign({ zones: [{ scope: 'DISTRICT', district: 'Lisboa', municipality: null, vehicles: 3 }] })
     expect(vehicleIneligibility(vehicle('1', { district: 'Lisboa', municipality: 'Oeiras' }), distrito, [distrito], [])).toBeNull()
     expect(vehicleIneligibility(vehicle('1', { district: 'Porto', municipality: 'Porto' }), distrito, [distrito], [])).toBe('fora da zona da campanha')
   })
@@ -271,8 +271,8 @@ describe('Reserva sem overbooking', () => {
   it('cada local tem as suas vagas: carros de um local não preenchem as do outro', () => {
     const c = campaign({
       zones: [
-        { district: 'Lisboa', municipality: null, vehicles: 1 },
-        { district: 'Porto', municipality: null, vehicles: 2 },
+        { scope: 'DISTRICT', district: 'Lisboa', municipality: null, vehicles: 1 },
+        { scope: 'DISTRICT', district: 'Porto', municipality: null, vehicles: 2 },
       ],
     })
     expect(() =>
@@ -288,13 +288,13 @@ describe('Reserva sem overbooking', () => {
   it('o concelho conta antes do distrito, e o território nacional aceita qualquer carro', () => {
     const c = campaign({
       zones: [
-        { district: 'Lisboa', municipality: null, vehicles: 2 },
-        { district: 'Lisboa', municipality: 'Sintra', vehicles: 1 },
+        { scope: 'DISTRICT', district: 'Lisboa', municipality: null, vehicles: 2 },
+        { scope: 'MUNICIPALITY', district: 'Lisboa', municipality: 'Sintra', vehicles: 1 },
       ],
     })
     expect(zoneOf(vehicle('1', { municipality: 'Sintra' }), c)?.municipality).toBe('Sintra')
     expect(zoneOf(vehicle('1', { municipality: 'Oeiras' }), c)?.municipality).toBeNull()
-    const pais = campaign({ zones: [{ district: NATIONAL_ZONE, municipality: null, vehicles: 5 }] })
+    const pais = campaign({ zones: [{ scope: 'NATIONAL', district: null, municipality: null, vehicles: 5 }] })
     expect(vehicleIneligibility(vehicle('1', { district: 'Faro', municipality: 'Loulé' }), pais, [pais], [])).toBeNull()
   })
 

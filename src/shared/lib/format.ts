@@ -206,26 +206,18 @@ export const RECEIVABLE_STATUS: Record<ReceivableStatus, [string, Tone]> = {
 }
 
 export const APPLICATION: Record<ApplicationType, string> = {
-  PORTAS_DIANTEIRAS: 'Portas laterais dianteiras',
-  PORTAS_TRASEIRAS: 'Portas laterais traseiras',
-  GUARDA_LAMAS_DIANTEIROS: 'Guarda-lamas dianteiros',
-  TEJADILHO: 'Tejadilho',
-  PARA_BRISAS: 'Parte superior do para-brisas',
-  VIDRO_TRASEIRO: 'Parte superior e inferior do vidro traseiro',
+  FRONT_DOORS: 'Portas laterais dianteiras',
+  REAR_DOORS: 'Portas laterais traseiras',
+  FRONT_FENDERS: 'Guarda-lamas dianteiros',
+  ROOF: 'Tejadilho',
+  WINDSHIELD: 'Parte superior do para-brisas',
+  REAR_WINDOW: 'Parte superior e inferior do vidro traseiro',
   INTERIOR: 'Interior do veículo',
-  INTEGRAL: 'Integral (já não permitido)',
+  FULL_WRAP: 'Integral (já não permitido)',
 }
 
 /** Os locais que se podem escolher numa campanha nova (vários de uma vez). */
-export const APPLICATION_OPTIONS: ApplicationType[] = [
-  'PORTAS_DIANTEIRAS',
-  'PORTAS_TRASEIRAS',
-  'GUARDA_LAMAS_DIANTEIROS',
-  'TEJADILHO',
-  'PARA_BRISAS',
-  'VIDRO_TRASEIRO',
-  'INTERIOR',
-]
+export const APPLICATION_OPTIONS: ApplicationType[] = ['FRONT_DOORS', 'REAR_DOORS', 'FRONT_FENDERS', 'ROOF', 'WINDSHIELD', 'REAR_WINDOW', 'INTERIOR']
 
 /** Há vinil por fora (algum local que não seja o interior)? */
 export const hasExterior = (types: ApplicationType[]) => types.some((t) => t !== 'INTERIOR')
@@ -252,25 +244,26 @@ export const applicationText = (c: { applicationTypes: ApplicationType[]; interi
 
 /** O instalador fotografa só os locais da aplicação marcados na campanha, antes e depois. */
 const ANGLES_OF: Record<ApplicationType, PhotoAngle[]> = {
-  PORTAS_DIANTEIRAS: ['LATERAL_ESQ', 'LATERAL_DIR'],
-  PORTAS_TRASEIRAS: ['LATERAL_ESQ', 'LATERAL_DIR'],
-  GUARDA_LAMAS_DIANTEIROS: ['LATERAL_ESQ', 'LATERAL_DIR'],
-  TEJADILHO: ['FRENTE', 'TRASEIRA'],
-  PARA_BRISAS: ['FRENTE'],
-  VIDRO_TRASEIRO: ['TRASEIRA'],
+  FRONT_DOORS: ['LATERAL_ESQ', 'LATERAL_DIR'],
+  REAR_DOORS: ['LATERAL_ESQ', 'LATERAL_DIR'],
+  FRONT_FENDERS: ['LATERAL_ESQ', 'LATERAL_DIR'],
+  ROOF: ['FRENTE', 'TRASEIRA'],
+  WINDSHIELD: ['FRENTE'],
+  REAR_WINDOW: ['TRASEIRA'],
   INTERIOR: ['DETALHE'],
-  INTEGRAL: ['FRENTE', 'TRASEIRA', 'LATERAL_ESQ', 'LATERAL_DIR'],
+  FULL_WRAP: ['FRENTE', 'TRASEIRA', 'LATERAL_ESQ', 'LATERAL_DIR'],
 }
 const ANGLE_ORDER: PhotoAngle[] = ['FRENTE', 'TRASEIRA', 'LATERAL_ESQ', 'LATERAL_DIR', 'DETALHE']
 
 /** As fotografias pedidas para os locais escolhidos, sem repetir. */
 export const applicationAngles = (types: ApplicationType[]): PhotoAngle[] => ANGLE_ORDER.filter((a) => types.some((t) => ANGLES_OF[t]?.includes(a)))
 
-export const VINYL_SIZE: Record<VinylSize, string> = { S: 'Pequeno', M: 'Médio', L: 'Grande' }
+export const VINYL_SIZE: Record<VinylSize, string> = { SMALL: 'Pequeno', MEDIUM: 'Médio', LARGE: 'Grande' }
 
 export const NATIONAL_ZONE = 'Todo o país'
 
-export const zoneLabel = (z: Pick<CampaignZone, 'district' | 'municipality'>) => z.municipality ?? z.district
+/** O nome do local; sem distrito, é o país inteiro. */
+export const zoneLabel = (z: Pick<CampaignZone, 'district' | 'municipality'>) => z.municipality ?? z.district ?? NATIONAL_ZONE
 
 /** Locais da campanha com os carros pedidos em cada um. */
 export const zonesText = (zones: CampaignZone[]) =>

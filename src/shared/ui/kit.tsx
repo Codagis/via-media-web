@@ -537,9 +537,18 @@ export function Steps({ steps }: { steps: { label: string; detail?: ReactNode; s
   )
 }
 
-/** Logótipo da marca anunciante; sem imagem, mostra as iniciais. */
+/** Logótipo da marca anunciante; sem imagem, ou se ela não abrir, mostra as iniciais. */
 export function BrandLogo({ src, name, color = '#0876F3', className }: { src?: string | null; name: string; color?: string; className?: string }) {
-  if (src) return <img src={src} alt={`Logo ${name}`} className={cn('size-11 shrink-0 rounded-xl border border-line bg-white object-contain', className)} />
+  const [failed, setFailed] = useState<string | null>(null)
+  if (src && src !== failed)
+    return (
+      <img
+        src={src}
+        alt={`Logo ${name}`}
+        onError={() => setFailed(src)}
+        className={cn('size-11 shrink-0 rounded-xl border border-line bg-white object-contain', className)}
+      />
+    )
   const initials = name
     .split(/[ ,]/)
     .filter(Boolean)

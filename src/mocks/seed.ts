@@ -302,14 +302,14 @@ export function buildSeed(): Db {
         districts: c.districts,
         startsOn: c.startsOn,
         endsOn: c.endsOn,
-        applicationTypes: c.applicationTypes ?? ['PORTAS_DIANTEIRAS', 'PORTAS_TRASEIRAS'],
-        vinylSize: c.vinylSize ?? 'M',
+        applicationTypes: c.applicationTypes ?? ['FRONT_DOORS', 'REAR_DOORS'],
+        vinylSize: c.vinylSize ?? 'MEDIUM',
         vehiclesRequired: c.vehiclesRequired,
         planFeePerVehicle: agencyPlanDef.pricePerVehicle,
       },
       rules,
     )
-    const zones = c.zones ?? c.districts.map((district) => ({ district, municipality: null, vehicles: c.vehiclesRequired }))
+    const zones = c.zones ?? c.districts.map((district) => ({ scope: 'DISTRICT' as const, district, municipality: null, vehicles: c.vehiclesRequired }))
     const started = ['ACTIVE', 'REMOVING', 'COMPLETED'].includes(c.status)
     const camp: Campaign = {
       id: id(),
@@ -329,8 +329,8 @@ export function buildSeed(): Db {
       paymentPlan: { kind: 'MONTHLY', day: Math.min(28, Number(c.startsOn.slice(8, 10))) },
       vehiclesConfirmed: 0,
       targetZone: zones.map(zoneLabel).join(', '),
-      applicationTypes: ['PORTAS_DIANTEIRAS', 'PORTAS_TRASEIRAS'],
-      vinylSize: 'M',
+      applicationTypes: ['FRONT_DOORS', 'REAR_DOORS'],
+      vinylSize: 'MEDIUM',
       minDailyKm: null,
       installation: { date: c.startsOn, time: '09:00', location: 'WrapPro Oficina — Rua da Indústria 12, Loures' },
       removal: { date: c.endsOn, time: '09:00', location: 'WrapPro Oficina — Rua da Indústria 12, Loures' },

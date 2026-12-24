@@ -135,7 +135,7 @@ export interface Db {
 
 const KEY = 'vm-mock-db-v8'
 export const SESSION_KEY = 'vm-mock-session'
-export const SCHEMA = 18
+export const SCHEMA = 19
 
 let db: Db | null = null
 
