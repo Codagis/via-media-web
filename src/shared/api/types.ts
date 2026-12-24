@@ -926,11 +926,10 @@ export interface InventoryRow {
 
 /**
  * Os locais onde vai a publicidade; uma campanha pode ter vários (por exemplo portas e tejadilho).
- * INTEGRAL fica só para campanhas antigas.
+ * FULL_WRAP fica só para campanhas antigas.
  */
-export type ApplicationType =
-  'PORTAS_DIANTEIRAS' | 'PORTAS_TRASEIRAS' | 'GUARDA_LAMAS_DIANTEIROS' | 'TEJADILHO' | 'PARA_BRISAS' | 'VIDRO_TRASEIRO' | 'INTERIOR' | 'INTEGRAL'
-export type VinylSize = 'S' | 'M' | 'L'
+export type ApplicationType = 'FRONT_DOORS' | 'REAR_DOORS' | 'FRONT_FENDERS' | 'ROOF' | 'WINDSHIELD' | 'REAR_WINDOW' | 'INTERIOR' | 'FULL_WRAP'
+export type VinylSize = 'SMALL' | 'MEDIUM' | 'LARGE'
 
 export type CampaignAudience = 'ALL' | 'FLEETS' | 'INDEPENDENTS'
 
@@ -966,8 +965,6 @@ export interface PricingQuoteInput {
   applicationTypes: ApplicationType[]
   vinylSize: VinylSize
   vehiclesRequired: number
-  /** O preço do plano por carro e por mês: dá a gestão da Via Media. */
-  planFeePerVehicle?: number
 }
 
 export interface PricingQuote {
@@ -999,9 +996,12 @@ export interface ContractSnapshot {
 /** Política da empresa responsável pela instalação para áreas com dano visível. */
 export type DamagePolicy = 'DO_NOT_APPLY' | 'INSTALLER_DECIDES'
 
-/** Distrito inteiro (municipality null), um concelho específico ou todo o país, com os carros pedidos nesse local. */
+export type ZoneScope = 'NATIONAL' | 'DISTRICT' | 'MUNICIPALITY'
+
+/** Todo o país (sem distrito), um distrito inteiro (sem concelho) ou um concelho, com os carros pedidos nesse local. */
 export interface CampaignZone {
-  district: string
+  scope: ZoneScope
+  district: string | null
   municipality: string | null
   vehicles: number
   /** Distrito inteiro: os concelhos que ficam de fora. */
@@ -1012,7 +1012,7 @@ export interface CampaignZone {
 export type PaymentResponsibility = 'VIA_MEDIA' | 'AGENCY'
 
 /** Quando se paga: uma vez, numa data, ou todos os meses, num dia fixo. */
-export type PaymentPlan = { kind: 'SINGLE'; date: string } | { kind: 'MONTHLY'; day: number }
+export type PaymentPlan = { kind: 'SINGLE'; date: string; day?: null } | { kind: 'MONTHLY'; day: number; date?: null }
 
 export interface Campaign {
   id: string
@@ -1027,6 +1027,8 @@ export interface Campaign {
   advertiserOrgId: string | null
   advertiserName: string
   logoUrl: string | null
+  /** O ficheiro do logótipo; só vem para a empresa de publicidade. */
+  logoFileId?: string | null
   title: string
   /** Valor por carro e por mês, sem IVA: é o que o participante recebe. */
   monthlyAmount: number
@@ -1075,34 +1077,47 @@ export interface Campaign {
   version: number
 }
 
-export type CampaignInput = Omit<
+/**
+ * Campanha como a API a devolve à empresa de publicidade dona dela (T-02.02). Os distritos e a zona por extenso tiram-se
+ * das `zones`; a cor da marca e as datas de cada fase não vêm neste pedido.
+ */
+export type CampaignDetail = Omit<
   Campaign,
-  | 'id'
-  | 'agencyOrgId'
-  | 'advertiserName'
-  | 'vehiclesRequired'
-  | 'districts'
-  | 'targetZone'
-  | 'startedAt'
-  | 'completedAt'
-  | 'brandColor'
+  'districts' | 'targetZone' | 'brandColor' | 'filledAt' | 'startedAt' | 'completedAt' | 'conditions' | 'removalConditions' | 'planName' | 'planFeePerVehicle'
+> & {
+  logoFileId: string | null
+  conditions: string | null
+  removalConditions: string | null
+  /** null até publicar. */
+  planName: string | null
+  planFeePerVehicle: number | null
+}
+
+/**
+ * Formulário da campanha (`POST /campaigns` e `PUT /campaigns/{id}`). O que não vai no pedido (condições da remoção,
+ * prazo de reclamação e política de danos) fica com os padrões da empresa. O logótipo vai pelo id do ficheiro enviado;
+ * sem ele, vale o da marca.
+ */
+export type CampaignInput = Pick<
+  Campaign,
+  | 'advertiserOrgId'
+  | 'title'
+  | 'monthlyAmount'
+  | 'paymentPlan'
+  | 'startsOn'
+  | 'endsOn'
+  | 'zones'
+  | 'categories'
+  | 'audience'
+  | 'applicationTypes'
+  | 'interiorItems'
+  | 'vinylSize'
+  | 'minDailyKm'
+  | 'installation'
+  | 'removal'
   | 'removalByInstaller'
-  | 'removalConditions'
-  | 'claimDays'
-  | 'damagePolicy'
-  | 'agencyName'
-  | 'amountPerVehicle'
-  | 'paymentBy'
-  | 'enrollmentClosed'
-  | 'vehiclesConfirmed'
-  | 'status'
-  | 'snapshot'
-  | 'quote'
-  | 'createdAt'
-  | 'publishedAt'
-  | 'filledAt'
-  | 'version'
->
+  | 'installRules'
+> & { logoFileId: string | null; conditions: string | null }
 
 export type OfferStatus = 'PLEDGED' | 'ACCEPTED' | 'VEHICLES_ASSIGNED' | 'EXPIRED' | 'WITHDRAWN'
 

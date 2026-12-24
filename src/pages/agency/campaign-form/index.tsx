@@ -1,4 +1,4 @@
-import type { Campaign, CampaignZone, Category } from '@/shared/api/types'
+import type { CampaignDetail, CampaignZone, Category } from '@/shared/api/types'
 import { VAT_RATE } from '@/shared/lib/fields'
 import {
   APPLICATION,
@@ -12,12 +12,9 @@ import {
   INTERIOR_ITEMS,
   money,
   MUNICIPALITIES,
-  NATIONAL_ZONE,
   VINYL_SIZE,
   zoneLabel,
 } from '@/shared/lib/format'
-import { logoFromFile } from '@/shared/lib/image'
-import { toast } from '@/shared/ui/feedback'
 import { Choice, ComboBox } from '@/shared/ui/inputs'
 import {
   BrandLogo,
@@ -117,7 +114,7 @@ function ZonePicker({ value, onChange, error }: { value: CampaignZone[]; onChang
       <Checkbox
         checked={national}
         onChange={(v) => {
-          onChange(v ? [{ district: NATIONAL_ZONE, municipality: null, vehicles: total || 10 }] : [])
+          onChange(v ? [{ scope: 'NATIONAL', district: null, municipality: null, vehicles: total || 10 }] : [])
           setInvalid(undefined)
         }}
         label="Território nacional"
@@ -167,7 +164,7 @@ function ZonePicker({ value, onChange, error }: { value: CampaignZone[]; onChang
           </div>
         </div>
       )}
-      {national && error && <p className="text-[12px] font-semibold text-bad">{error}</p>}
+      {value.length > 0 && error && <p className="text-[12px] font-semibold text-bad">{error}</p>}
       {value.length > 0 && (
         <ul className="divide-y divide-line rounded-[10px] border border-line">
           {value.map((z) => (
@@ -177,13 +174,15 @@ function ZonePicker({ value, onChange, error }: { value: CampaignZone[]; onChang
                   {zoneLabel(z)}
                   {/* Concelho com o mesmo nome do distrito (Bragança, Lisboa, Porto…): não repete o nome. */}
                   <span className="ml-1 font-normal text-muted">
-                    {!z.municipality
-                      ? z.excluded?.length
-                        ? `(distrito, sem ${z.excluded.length} concelho${z.excluded.length === 1 ? '' : 's'})`
-                        : '(distrito inteiro)'
-                      : z.municipality === z.district
-                        ? '(concelho)'
-                        : `(${z.district})`}
+                    {national
+                      ? '(todos os distritos)'
+                      : !z.municipality
+                        ? z.excluded?.length
+                          ? `(distrito, sem ${z.excluded.length} concelho${z.excluded.length === 1 ? '' : 's'})`
+                          : '(distrito inteiro)'
+                        : z.municipality === z.district
+                          ? '(concelho)'
+                          : `(${z.district})`}
                   </span>
                 </span>
                 <ZoneQty zone={z} onChange={(n) => onChange(value.map((x) => (x === z ? { ...x, vehicles: n } : x)))} />
@@ -199,7 +198,7 @@ function ZonePicker({ value, onChange, error }: { value: CampaignZone[]; onChang
                   </button>
                 )}
               </div>
-              {!z.municipality && !national && (MUNICIPALITIES[z.district]?.length ?? 0) > 1 && (
+              {!z.municipality && !national && (MUNICIPALITIES[z.district ?? '']?.length ?? 0) > 1 && (
                 <ZoneCouncils
                   zone={z}
                   onChange={(excluded) => onChange(value.map((x) => (x === z ? { ...x, excluded: excluded.length ? excluded : undefined } : x)))}
@@ -218,16 +217,37 @@ function ZonePicker({ value, onChange, error }: { value: CampaignZone[]; onChang
 }
 
 export default function CampaignFormPage() {
-  const { id, search, navigate, existing } = useCampaignFormPage()
+  const { id, search, navigate, existing, revision, reload } = useCampaignFormPage()
   if (id && existing.isLoading) return <Loading />
-  if (existing.error) return <ErrorBox error={existing.error} />
+  if (id && !existing.data)
+    return (
+      <div className="space-y-3">
+        <ErrorBox error={existing.error} />
+        <Button variant="secondary" loading={existing.isFetching} onClick={() => existing.refetch()}>
+          Tentar de novo
+        </Button>
+      </div>
+    )
+  if (existing.data && existing.data.status !== 'DRAFT')
+    return (
+      <>
+        <PageHeader back="/agency/campaigns" title={existing.data.title} />
+        <Notice tone="neutral" title="Esta campanha já foi publicada">
+          Os termos ficaram congelados e já não se alteram. Para mudar as condições, cancele a campanha e crie outra.{' '}
+          <Link to={`/agency/campaigns/${existing.data.id}`} className="font-semibold text-electric">
+            Ver a campanha
+          </Link>
+        </Notice>
+      </>
+    )
   return (
     <CampaignForm
-      key={id ?? 'new'}
+      key={`${id ?? 'new'}-${revision}`}
       campaign={existing.data}
       initialDistrict={search.get('district')}
       initialCategory={search.get('category') as Category | null}
       onSaved={(c) => navigate(`/agency/campaigns/${c.id}/edit`, { replace: true })}
+      onReload={reload}
     />
   )
 }
@@ -237,36 +257,43 @@ function CampaignForm({
   initialDistrict,
   initialCategory,
   onSaved,
+  onReload,
 }: {
-  campaign?: Campaign
+  campaign?: CampaignDetail
   initialDistrict: string | null
   initialCategory: Category | null
-  onSaved: (c: Campaign) => void
+  onSaved: (c: CampaignDetail) => void
+  onReload: () => void
 }) {
   const {
     confirmPublish,
     setConfirmPublish,
+    outdated,
     me,
-    company,
+    directBrand,
     clients,
     standards,
     register,
     control,
-    handleSubmit,
     setValue,
     errors,
-    isDirty,
-    payingAgency,
+    paymentBy,
     svc,
+    logo,
     watched,
-    selectedClient,
+    monthly,
+    brandName,
     quoteInput,
+    canQuote,
     quote,
     save,
     publish,
     onSubmit,
+    askPublish,
     toggle,
   } = useCampaignForm({ campaign, initialDistrict, initialCategory, onSaved })
+  const payingAgency = paymentBy === 'AGENCY'
+  const terms = campaign ?? standards
   // A remoção começa como está nos padrões da empresa, mas cada campanha pode mudar.
   return (
     <>
@@ -280,18 +307,30 @@ function CampaignForm({
           <Card>
             <CardHeader title="Campanha" />
             <CardBody className="grid gap-4 sm:grid-cols-2">
-              {me?.directBrand ? (
+              {directBrand ? (
                 <Field label="Marca">
-                  <Input value={company.data?.name ?? ''} disabled />
+                  <Input value={me?.orgName ?? ''} disabled />
                 </Field>
               ) : (
                 <Field
                   label="Marca / anunciante"
                   error={errors.advertiserOrgId?.message}
                   hint={
-                    <Link to="/agency/clients" className="font-semibold text-electric">
-                      Cadastrar novo cliente
-                    </Link>
+                    clients.error ? (
+                      <>
+                        Não foi possível carregar os clientes.{' '}
+                        <button type="button" className="font-semibold text-electric" onClick={() => clients.refetch()}>
+                          Tentar de novo
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        {clients.data?.content.length === 0 && 'Ainda não tem clientes. '}
+                        <Link to="/agency/clients" className="font-semibold text-electric">
+                          Cadastrar novo cliente
+                        </Link>
+                      </>
+                    )
                   }
                   required
                 >
@@ -314,47 +353,49 @@ function CampaignForm({
               </Field>
               <Controller
                 control={control}
-                name="logoUrl"
+                name="logoFileId"
                 render={({ field }) => (
                   <div className="sm:col-span-2">
-                    <p className="mb-1.5 text-[13px] font-semibold text-graphite">Logo da marca</p>
-                    <div className="flex items-center gap-3">
-                      <BrandLogo src={field.value} name={selectedClient?.name ?? company.data?.name ?? 'Logo'} className="size-14" />
-                      <div className="min-w-0 flex-1">
+                    <Field
+                      label="Logo da marca (opcional)"
+                      error={errors.logoFileId?.message}
+                      hint="Aparece no cartão da campanha. Até 5 MB. Sem logo, usa-se o da marca."
+                    >
+                      <div className="flex items-center gap-3">
+                        <BrandLogo src={logo.srcOf(field.value)} name={brandName} className="size-14" />
                         <Input
                           type="file"
                           accept="image/*"
-                          onChange={async (e) => {
+                          aria-label="Logo da marca"
+                          className="min-w-0 flex-1"
+                          disabled={logo.pick.isPending}
+                          onChange={(e) => {
                             const file = e.target.files?.[0]
                             e.target.value = ''
-                            if (!file) return
-                            try {
-                              field.onChange(await logoFromFile(file))
-                            } catch (err) {
-                              toast.fromError(err)
-                            }
+                            if (file) logo.pick.mutate(file, { onSuccess: ({ id }) => field.onChange(id) })
                           }}
                         />
-                        <p className="mt-1 text-[12px] text-muted">Aparece no card da campanha. Até 5 MB.</p>
+                        {field.value && (
+                          <Button type="button" size="sm" variant="secondary" onClick={() => field.onChange(null)}>
+                            Remover
+                          </Button>
+                        )}
                       </div>
-                      {field.value && (
-                        <Button type="button" size="sm" variant="secondary" onClick={() => field.onChange(null)}>
-                          Remover
-                        </Button>
-                      )}
-                    </div>
+                    </Field>
                   </div>
                 )}
               />
-              <Notice
-                tone="neutral"
-                className="sm:col-span-2"
-                title={payingAgency ? 'A sua empresa paga aos participantes' : 'A Via Media paga aos participantes'}
-              >
-                {payingAgency
-                  ? 'Vem do seu plano: as faturas-recibo chegam à sua área de Pagamentos.'
-                  : 'Vem do seu plano: paga à Via Media o valor dos participantes de cada prestação, e a Via Media paga-lhes.'}
-              </Notice>
+              {paymentBy && (
+                <Notice
+                  tone="neutral"
+                  className="sm:col-span-2"
+                  title={payingAgency ? 'A sua empresa paga aos participantes' : 'A Via Media paga aos participantes'}
+                >
+                  {payingAgency
+                    ? 'Vem do seu plano: as faturas-recibo chegam à sua área de Pagamentos.'
+                    : 'Vem do seu plano: paga à Via Media o valor dos participantes de cada prestação, e a Via Media paga-lhes.'}
+                </Notice>
+              )}
             </CardBody>
           </Card>
 
@@ -445,8 +486,7 @@ function CampaignForm({
                 error={errors.monthlyAmount?.message}
                 hint={
                   <>
-                    Ao valor indicado ainda acresce o IVA (23%): {money(Number(watched.monthlyAmount) || 0)} + IVA ={' '}
-                    {money(Math.round((Number(watched.monthlyAmount) || 0) * (1 + VAT_RATE) * 100) / 100)}.
+                    Ao valor indicado ainda acresce o IVA (23%): {money(monthly)} + IVA = {money(Math.round(monthly * (1 + VAT_RATE) * 100) / 100)}.
                     {quote.data && (
                       <>
                         {' '}
@@ -454,7 +494,7 @@ function CampaignForm({
                         <button
                           type="button"
                           className="font-semibold text-electric"
-                          onClick={() => setValue('monthlyAmount', quote.data!.suggestedMonthly, { shouldDirty: true })}
+                          onClick={() => setValue('monthlyAmount', quote.data!.suggestedMonthly, { shouldDirty: true, shouldValidate: true })}
                         >
                           Usar a sugestão
                         </button>
@@ -534,7 +574,7 @@ function CampaignForm({
                   control={control}
                   name="applicationTypes"
                   render={({ field }) => {
-                    const options = [...APPLICATION_OPTIONS, ...(field.value.includes('INTEGRAL') ? ['INTEGRAL' as const] : [])]
+                    const options = [...APPLICATION_OPTIONS, ...(field.value.includes('FULL_WRAP') ? ['FULL_WRAP' as const] : [])]
                     return (
                       <div className="grid gap-2 sm:grid-cols-2">
                         {options.map((t) => (
@@ -593,42 +633,44 @@ function CampaignForm({
                   {errors.interiorItems && <p className="mt-1 text-[12px] text-bad">{errors.interiorItems.message}</p>}
                 </div>
               )}
-              <div className="grid grid-cols-[1fr_110px] gap-3">
+              <div className="grid grid-cols-[minmax(0,1fr)_110px] gap-3 sm:col-span-2 xl:col-span-1">
                 <Field label="Data de instalação" error={errors.installation?.date?.message} required>
                   <Input type="date" {...register('installation.date')} />
                 </Field>
-                <Field label="Hora">
+                <Field label="Hora" error={errors.installation?.time?.message}>
                   <Input type="time" {...register('installation.time')} />
                 </Field>
               </div>
-              <Field label="Local de instalação" error={errors.installation?.location?.message} required>
-                <Input {...register('installation.location')} />
+              <Field label="Local de instalação" error={errors.installation?.location?.message} className="sm:col-span-2 xl:col-span-1" required>
+                <Input {...register('installation.location')} placeholder="Ex.: Oficina, rua e localidade" />
               </Field>
               <label className="flex items-start gap-2 text-sm sm:col-span-2">
                 <input type="checkbox" className="mt-0.5 size-4 accent-[#0876f3]" {...register('hasRemoval')} />
                 <span>
                   A campanha inclui a remoção do vinil
-                  <span className="block text-[12px] text-muted">
-                    Começa como nos padrões da empresa ({standards.doesRemoval ? 'faz a remoção' : 'não faz a remoção'}), mas pode mudar nesta campanha.
-                  </span>
+                  {standards && (
+                    <span className="block text-[12px] text-muted">
+                      Começa como nos padrões da empresa ({standards.doesRemoval ? 'faz a remoção' : 'não faz a remoção'}), mas pode mudar nesta campanha.
+                    </span>
+                  )}
                 </span>
               </label>
               {watched.hasRemoval && (
                 <>
-                  <div className="grid grid-cols-[1fr_110px] gap-3">
+                  <div className="grid grid-cols-[minmax(0,1fr)_110px] gap-3 sm:col-span-2 xl:col-span-1">
                     <Field label="Data de remoção" error={errors.removal?.date?.message} required>
                       <Input type="date" {...register('removal.date')} />
                     </Field>
-                    <Field label="Hora">
+                    <Field label="Hora" error={errors.removal?.time?.message}>
                       <Input type="time" {...register('removal.time')} />
                     </Field>
                   </div>
-                  <Field label="Local de remoção" error={errors.removal?.location?.message} required>
+                  <Field label="Local de remoção" error={errors.removal?.location?.message} className="sm:col-span-2 xl:col-span-1" required>
                     <Input {...register('removal.location')} />
                   </Field>
                 </>
               )}
-              <Field label="Condições específicas" error={errors.conditions?.message} className="sm:col-span-2" required>
+              <Field label="Condições específicas (opcional)" error={errors.conditions?.message} className="sm:col-span-2">
                 <Textarea {...register('conditions')} />
               </Field>
             </CardBody>
@@ -637,16 +679,27 @@ function CampaignForm({
           <Card>
             <CardHeader title="Regras para a instalação" subtitle="O instalador confere estas regras antes de aplicar o vinil." />
             <CardBody className="grid gap-4">
-              <Field label="Regras da campanha (opcional)" hint="Uma por linha. Cada regra vira um item de verificação para o instalador.">
+              <Field
+                label="Regras da campanha (opcional)"
+                error={errors.installRules?.message}
+                hint="Uma por linha. Cada regra vira um item de verificação para o instalador."
+              >
                 <Textarea {...register('installRules')} placeholder="Ex.: Não cobrir faróis, vidros nem sensores de estacionamento" />
               </Field>
               <Notice tone="neutral" title="Padrões da empresa">
-                {DAMAGE_POLICY[standards.damagePolicy].label}.{' '}
-                {standards.claimDays ? `${standards.claimDays} dias para reclamação depois da remoção.` : 'Sem prazo de reclamação.'} Quem não confirmar até 48
-                h antes perde a vaga.{' '}
-                <Link to="/agency/settings" className="font-semibold underline">
-                  Alterar
-                </Link>
+                {terms ? (
+                  <>
+                    {DAMAGE_POLICY[terms.damagePolicy].label}.{' '}
+                    {terms.claimDays ? `${terms.claimDays} dias para reclamação depois da remoção.` : 'Sem prazo de reclamação.'}{' '}
+                  </>
+                ) : (
+                  'A política de danos e o prazo de reclamação da sua empresa aplicam-se ao guardar. '
+                )}
+                {standards && (
+                  <Link to="/agency/settings" className="font-semibold underline">
+                    Alterar
+                  </Link>
+                )}
               </Notice>
             </CardBody>
           </Card>
@@ -656,7 +709,14 @@ function CampaignForm({
           <Card>
             <CardHeader title="Valores da campanha" icon={<Calculator className="size-4" />} />
             <CardBody>
-              {quote.data ? (
+              {quote.error && canQuote ? (
+                <div className="space-y-3">
+                  <ErrorBox error={quote.error} />
+                  <Button type="button" size="sm" variant="secondary" onClick={() => quote.refetch()}>
+                    Tentar de novo
+                  </Button>
+                </div>
+              ) : canQuote && quote.data ? (
                 <div className={cn('space-y-3 transition-opacity', quote.isFetching && 'opacity-60')}>
                   <div>
                     <div className="text-[12px] font-semibold text-muted">Valor por mês em cada veículo (pago ao participante)</div>
@@ -688,38 +748,58 @@ function CampaignForm({
                     </div>
                     <div className="flex justify-between gap-2">
                       <dt className="text-muted">
-                        Plano Via Media ({quoteInput.vehiclesRequired} × {money(svc.plan?.pricePerVehicle ?? 0)} × {quote.data.months}{' '}
-                        {quote.data.months === 1 ? 'mês' : 'meses'})
+                        {svc.plan
+                          ? `Plano Via Media (${quoteInput.vehiclesRequired} × ${money(svc.plan.pricePerVehicle)} × ${quote.data.months} ${quote.data.months === 1 ? 'mês' : 'meses'})`
+                          : 'Gestão da Via Media'}
                       </dt>
                       <dd className="tabular">{money(quote.data.platformFee)}</dd>
                     </div>
                     <div className="flex justify-between text-sm font-bold">
-                      <dt>{payingAgency ? 'A pagar à Via Media (plano)' : 'Total a pagar à Via Media'}</dt>
+                      <dt>{payingAgency ? 'A pagar à Via Media (plano)' : paymentBy ? 'Total a pagar à Via Media' : 'Total da campanha'}</dt>
                       <dd className="tabular">{money(payingAgency ? quote.data.platformFee : quote.data.agencyTotal)}</dd>
                     </div>
+                    <details className="text-[12px] text-muted">
+                      <summary className="cursor-pointer font-semibold text-electric">Como se calcula a sugestão</summary>
+                      <ul className="mt-1.5 space-y-1">
+                        {quote.data.breakdown.map((b) => (
+                          <li key={b.category} className="flex justify-between gap-2">
+                            <span>{CATEGORY[b.category].label}, por carro na campanha</span>
+                            <span className="tabular">{money(b.perVehicle)}</span>
+                          </li>
+                        ))}
+                        {quote.data.factors.map((f) => (
+                          <li key={f.label} className="flex justify-between gap-2">
+                            <span>{f.label}</span>
+                            <span className="tabular">{f.value}</span>
+                          </li>
+                        ))}
+                        <li className="flex justify-between gap-2 font-semibold text-navy">
+                          <span>Sugestão por mês</span>
+                          <span className="tabular">{money(quote.data.suggestedMonthly)}</span>
+                        </li>
+                      </ul>
+                    </details>
                     <p className="text-[12px] text-muted">O plano cobra-se pelos carros ativos, a partir do momento em que a campanha ativa.</p>
                   </dl>
                 </div>
               ) : (
-                <p className="text-[13px] text-muted">Preencha categorias e período para calcular.</p>
+                <p className="text-[13px] text-muted">Preencha as categorias, os locais da aplicação e o período para calcular.</p>
               )}
             </CardBody>
           </Card>
-          <Button type="submit" variant="secondary" block loading={save.isPending}>
+          {outdated && (
+            <Notice tone="amber" title="Há uma versão mais recente">
+              Outra pessoa da sua empresa alterou este rascunho. Ao recarregar, perde o que escreveu e não guardou.
+              <Button type="button" size="sm" variant="secondary" className="mt-2" onClick={onReload}>
+                Recarregar o rascunho
+              </Button>
+            </Notice>
+          )}
+          <Button type="submit" variant="secondary" block loading={save.isPending} disabled={logo.pick.isPending}>
             Guardar rascunho
           </Button>
           {campaign && (
-            <Button
-              type="button"
-              block
-              icon={<Send className="size-4" />}
-              loading={save.isPending}
-              onClick={handleSubmit(async (v) => {
-                // guarda primeiro: o contrato congela exatamente o que está no ecrã
-                if (isDirty) await save.mutateAsync(v).catch(() => null)
-                setConfirmPublish(true)
-              })}
-            >
+            <Button type="button" block icon={<Send className="size-4" />} loading={save.isPending} disabled={logo.pick.isPending} onClick={askPublish}>
               Publicar campanha
             </Button>
           )}

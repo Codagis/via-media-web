@@ -20,3 +20,10 @@ export async function logoFromFile(file: File): Promise<string> {
     URL.revokeObjectURL(url)
   }
 }
+
+/** O logo reduzido, para mostrar já e para enviar como ficheiro (a API só aceita JPG, PNG e HEIC; aqui sai sempre PNG). */
+export async function logoImage(file: File): Promise<{ preview: string; image: File }> {
+  const preview = await logoFromFile(file)
+  const bytes = Uint8Array.from(atob(preview.split(',')[1]), (c) => c.charCodeAt(0))
+  return { preview, image: new File([bytes], `${file.name.replace(/\.[^.]*$/, '') || 'logo'}.png`, { type: 'image/png' }) }
+}

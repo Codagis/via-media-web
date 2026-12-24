@@ -1,5 +1,5 @@
 import type { Campaign, CampaignVehicle, CampaignZone, Offer, Vehicle } from '@/shared/api/types'
-import { NATIONAL_ZONE, zoneLabel } from '@/shared/lib/format'
+import { zoneLabel } from '@/shared/lib/format'
 import { OCCUPYING } from './stateMachine'
 
 export class DomainError extends Error {
@@ -26,7 +26,7 @@ export function zoneOf(vehicle: Pick<Vehicle, 'district' | 'municipality'>, camp
   return (
     campaign.zones.find((z) => z.district === vehicle.district && z.municipality === vehicle.municipality) ??
     campaign.zones.find((z) => z.district === vehicle.district && !z.municipality && !(z.excluded ?? []).includes(vehicle.municipality)) ??
-    campaign.zones.find((z) => z.district === NATIONAL_ZONE) ??
+    campaign.zones.find((z) => z.scope === 'NATIONAL') ??
     null
   )
 }
